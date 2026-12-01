@@ -86,7 +86,7 @@ services:
   # node_exporter — метрики хоста / ВМ (CPU, RAM, Disk, сеть и т.д.)
   # =========================================================================
   node_exporter:
-    image: quay.io/prometheus/node_exporter:1.8.2
+    image: prom/node-exporter:v1.8.2
     container_name: infra-lab-node-exporter
     pid: host                                          # собрать метрики ядра хоста
     volumes:
@@ -107,7 +107,7 @@ services:
   # postgres_exporter — метрики PostgreSQL (опционально, для мониторинга БД)
   # =========================================================================
   postgres_exporter:
-    image: quay.io/prometheuscommunity/postgres_exporter:v0.15.0
+    image: prometheuscommunity/postgres-exporter:v0.15.0
     container_name: infra-lab-postgres-exporter
     environment:
       DATA_SOURCE_NAME: postgresql://${POSTGRES_USER:-demo}:${POSTGRES_PASSWORD:-demo}@db:5432/${POSTGRES_DB:-demo}?sslmode=disable
