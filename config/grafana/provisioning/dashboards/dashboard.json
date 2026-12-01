@@ -13,7 +13,7 @@
       {
         "type": "stat",
         "title": "Host CPU Usage (avg 1m)",
-        "datasource": "Prometheus",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
         "targets": [
           {
             "expr": "100 - (avg by (instance) (rate(node_cpu_seconds_total{mode='idle'}[1m])) * 100)",
@@ -40,7 +40,7 @@
       {
         "type": "stat",
         "title": "Host RAM Usage",
-        "datasource": "Prometheus",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
         "targets": [
           {
             "expr": "(1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100",
@@ -63,7 +63,7 @@
       {
         "type": "graph",
         "title": "Network Receive (bytes/s)",
-        "datasource": "Prometheus",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
         "targets": [
           {
             "expr": "rate(node_network_receive_bytes_total[1m])",
@@ -83,7 +83,7 @@
       {
         "type": "graph",
         "title": "Network Transmit (bytes/s)",
-        "datasource": "Prometheus",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
         "targets": [
           {
             "expr": "rate(node_network_transmit_bytes_total[1m])",
@@ -103,7 +103,7 @@
       {
         "type": "graph",
         "title": "Disk Usage (%)",
-        "datasource": "Prometheus",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
         "targets": [
           {
             "expr": "node_filesystem_size_bytes{mountpoint=\"/\"}",
@@ -126,7 +126,7 @@
       {
         "type": "stat",
         "title": "Running Containers",
-        "datasource": "Prometheus",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
         "targets": [
           {
             "expr": "count by (state) (container_boot_time_seconds{state=\"running\"})",
@@ -138,7 +138,7 @@
       {
         "type": "stat",
         "title": "PostgreSQL Connections",
-        "datasource": "Prometheus",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
         "targets": [
           {
             "expr": "pg_stat_database_numbackends",
@@ -156,6 +156,26 @@
               95
             ]
           }
+        }
+      },
+      {
+        "type": "stat",
+        "title": "Prometheus Targets Up",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "targets": [
+          {
+            "expr": "sum(up)",
+            "legendFormat": "up",
+            "refId": "A"
+          }
+        ],
+        "options": {
+          "reduceOptions": { "values": false, "calculatedColor": false },
+          "colorMode": "value",
+          "graphMode": "none",
+          "justifyMode": "auto",
+          "textMode": "value",
+          "thresholds": { "mode": "absolute", "color": "green", "steps": [{ "color": "red", "value": null }, { "color": "green", "value": 1 }] }
         }
       }
     ],

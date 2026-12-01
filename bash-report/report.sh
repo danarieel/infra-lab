@@ -19,6 +19,8 @@ EOF
 LOG="$1"
 OUT="${2:-report.txt}"
 TOP_N="${TOP_N:-5}"
+[[ "$TOP_N" =~ ^[0-9]+$ ]] || { echo "TOP_N must be a positive integer (got: $TOP_N)" >&2; exit 5; }
+[[ "$TOP_N" -gt 0 ]] || { echo "TOP_N must be a positive integer (got: $TOP_N)" >&2; exit 5; }
 
 [[ ! -f "$LOG" ]] && { echo "File not found: $LOG" >&2; exit 2; }
 [[ ! -r "$LOG" ]] && { echo "No read permission: $LOG" >&2; exit 3; }

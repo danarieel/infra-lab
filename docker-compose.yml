@@ -16,11 +16,19 @@ services:
       - ./config/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./config/nginx/html:/usr/share/nginx/html:ro
     depends_on:
-      - grafana
-      - prometheus
+      grafana:
+        condition: service_healthy
+      prometheus:
+        condition: service_healthy
     networks:
       - infra-lab
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   # =========================================================================
   # Prometheus — сбор метрик + мониторинг + алерты
@@ -28,12 +36,10 @@ services:
   prometheus:
     image: prom/prometheus:v2.55.0
     container_name: infra-lab-prometheus
-    ports:
-      - "9090:9090"
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --web.route-prefix=/prometheus/          # субпуть для reverse proxy
-      - --web.external-url=/prometheus/          # корректные absolute URLs в UI
+      - --web.external-url=http://localhost:8080/prometheus/   # корректные absolute URLs в UI
       - --web.listen-address=0.0.0.0:9090
       - --storage.tsdb.path=/prometheus
     volumes:
@@ -41,11 +47,17 @@ services:
       - ./config/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus-data:/prometheus
     depends_on:
-      - node_exporter
-      - alertmanager
+      alertmanager:
+        condition: service_healthy
     networks:
       - infra-lab
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9090/prometheus/-/healthy"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   # =========================================================================
   # Alertmanager — обработка алертов от Prometheus
@@ -54,7 +66,7 @@ services:
     image: prom/alertmanager:v0.27.0
     container_name: infra-lab-alertmanager
     ports:
-      - "9093:9093"
+      - "127.0.0.1:9093:9093"
     command:
       - --config.file=/etc/alertmanager/alertmanager.yml
       - --web.listen-address=0.0.0.0:9093
@@ -63,6 +75,12 @@ services:
     networks:
       - infra-lab
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9093/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   # =========================================================================
   # node_exporter — метрики хоста / ВМ (CPU, RAM, Disk, сеть и т.д.)
@@ -71,20 +89,19 @@ services:
     image: quay.io/prometheus/node_exporter:1.8.2
     container_name: infra-lab-node-exporter
     pid: host                                          # собрать метрики ядра хоста
-    ports:
-      - "9100:9100"
     volumes:
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
-      - /:/host/rootfs:ro                           # дисковые метрики хоста
+      - /:/host/rootfs:ro,rslave                    # дисковые метрики хоста
     command:
       - --path.procfs=/host/proc
       - --path.sysfs=/host/sys
       - --path.rootfs=/host/rootfs
-      - --collector.filesystem.ignored-mount-points=^/(sys|proc|dev|host|etc|run|dev/shm|var/lib/docker|var/lib/containers|var/run|var/log)($$|/)
+      - --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc|run|dev/shm|var/lib/docker|var/lib/containers|var/run|var/log)($$|/)
     networks:
       - infra-lab
     restart: unless-stopped
+    # NOTE: network metrics reflect the container network; on Docker Desktop this is the Docker VM
 
   # =========================================================================
   # postgres_exporter — метрики PostgreSQL (опционально, для мониторинга БД)
@@ -93,11 +110,10 @@ services:
     image: quay.io/prometheuscommunity/postgres_exporter:v0.15.0
     container_name: infra-lab-postgres-exporter
     environment:
-      DATA_SOURCE_NAME: "postgresql://demo:demo@db:5432/demo?sslmode=disable"
-    ports:
-      - "9187:9187"
+      DATA_SOURCE_NAME: postgresql://${POSTGRES_USER:-demo}:${POSTGRES_PASSWORD:-demo}@db:5432/${POSTGRES_DB:-demo}?sslmode=disable
     depends_on:
-      - db
+      db:
+        condition: service_healthy
     networks:
       - infra-lab
     restart: unless-stopped
@@ -109,17 +125,23 @@ services:
     image: postgres:16
     container_name: infra-lab-db
     environment:
-      POSTGRES_USER: demo
-      POSTGRES_PASSWORD: demo
-      POSTGRES_DB: demo
+      POSTGRES_USER: ${POSTGRES_USER:-demo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-demo}
+      POSTGRES_DB: ${POSTGRES_DB:-demo}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./seed.sql:/docker-entrypoint-initdb.d/seed.sql:ro
     ports:
-      - "5433:5432"                                    # доступ извне для psql/дашбордов
+      - "127.0.0.1:5433:5432"                                    # доступ извне для psql/дашбордов
     networks:
       - infra-lab
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U demo -d demo"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   # =========================================================================
   # Grafana — визуализация + предустановленный дашборд через provisioning
@@ -127,22 +149,29 @@ services:
   grafana:
     image: grafana/grafana:11.4.0
     container_name: infra-lab-grafana
-    ports:
-      - "3000:3000"
     environment:
-      - GF_SECURITY_ADMIN_USER=admin
-      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}
       # Важно: субпуть /grafana/ для reverse proxy через nginx
-      - GF_SERVER_ROOT_URL=%(protocol)s://%(domain)s:%(http_port)s/grafana/
+      - GF_SERVER_ROOT_URL=http://localhost:8080/grafana/
+      - GF_SERVER_SERVE_FROM_SUB_PATH=true
     volumes:
       - grafana-data:/var/lib/grafana
       - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
     depends_on:
-      - prometheus
-      - db
+      prometheus:
+        condition: service_healthy
+      db:
+        condition: service_healthy
     networks:
       - infra-lab
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
 volumes:
   pgdata:

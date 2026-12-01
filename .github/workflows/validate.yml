@@ -1,0 +1,39 @@
+name: Validate
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check Docker Compose images are pinned
+        run: |
+          if grep -Eq 'image:.*:latest' docker-compose.yml; then
+            echo "::error::docker-compose.yml contains an image with tag ':latest'"
+            exit 1
+          fi
+          if grep -Eq 'image:[[:space:]]*[^:[:space:]]+$' docker-compose.yml; then
+            echo "::error::docker-compose.yml contains an image without a tag"
+            exit 1
+          fi
+
+      - name: Validate Docker Compose
+        run: |
+          cp .env.example .env
+          docker compose -f docker-compose.yml config -q
+
+      - name: Validate Prometheus config
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE/config/prometheus:/etc/prometheus:ro" --entrypoint promtool prom/prometheus:v2.55.0 check config /etc/prometheus/prometheus.yml
+
+      - name: ShellCheck
+        run: |
+          sudo apt-get update && sudo apt-get install -y shellcheck
+          shellcheck bash-report/*.sh

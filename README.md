@@ -8,7 +8,7 @@
 
 ### Описание
 
-`infra-lab` — монодиспозиторий с модульными компонентами для отработки навыков **Observability** (мониторинг, алертинг, визуализация) и управления логами. В репозитории собраны в единую систему:
+`infra-lab` — монорепозиторий с модульными компонентами для отработки навыков **Observability** (мониторинг, алертинг, визуализация) и управления логами. В репозитории собраны в единую систему:
 
 1. **Observability stack** — Prometheus + Alertmanager + Grafana + node_exporter + postgres_exporter + PostgreSQL, точка входа через Nginx.
 2. **bash-report** — Bash/awk анализатор `access.log` nginx (статусы, топ URL/IP), запускаемый вручную или через cron.
@@ -20,36 +20,36 @@
 | Компонент | Папка | Назначение |
 |-----------|-------|------------|
 | Observability stack | `/` (корень) | Мониторинг и алертинг хоста, БД и контейнеров |
-| Grafana дашборды | `config/grafana/provisioning/dashboards/` | Предустановленные дашборды (CPU, RAM, Disk, сеть, контейнеры) |
+| Grafana дашборды | `config/grafana/provisioning/dashboards/` | Предустановленные дашборды (CPU, RAM, Disk, сеть) |
 | Nginx reverse proxy | `config/nginx/` | Единая точка входа: `/`, `/grafana/`, `/prometheus/` |
 | Nginx access-log отчёт | `bash-report/` | Отчёт по `access.log` (коды ответов, топ URL/IP) |
 | Тестовые данные | `seed.sql` | 50 000 транзакций в PostgreSQL для демо-дашбордов |
 
+### Стек
+
+| Компонент | Версия |
+|-----------|--------|
+| Nginx | `1.27-alpine` |
+| Prometheus | `v2.55.0` |
+| Alertmanager | `v0.27.0` |
+| node_exporter | `1.8.2` |
+| postgres_exporter | `v0.15.0` |
+| PostgreSQL | `16` |
+| Grafana | `11.4.0` |
+
 ### Архитектура
 
-```
-                               ┌─────────────┐
-                               │   браузер   │
-                               └──────┬──────┘
-                                      │ HTTP :8080
-                        ┌─────────────▼─────────────┐
-                        │        Nginx (proxy)      │
-                        │   /        → index.html   │
-                        │   /grafana/   → Grafana   │
-                        │   /prometheus/ → Prometheus│
-                        └─────────────┬─────────────┘
-                                      │
-           ┌──────────────────────────┼──────────────────────────┐
-           │                          │                          │
-   ┌───────▼───────┐   ┌───────▼───────┐   ┌───────▼───────┐   ┌───────▼───────┐
-   │ Grafana:3000  │   │ Prometheus:9090│   │Alertmanager:9093│   │  PostgreSQL │
-   │  дашборды     │   │  метрики+алерты│   │  роутинг алертов │   │  demo/demo  │
-   └───────▲───────┘   └───────▲───────┘   └───────▲───────┘   └───────▲───────┘
-           │                   │                   │                   │
-   ┌───────┴───────┐   ┌───────┴───────┐   ┌───────┴───────┐
-   │   node_exporter│   │postgres_exporter│
-   │  метрики хоста │   │  метрики БД     │
-   └───────────────┘   └─────────────────┘
+```mermaid
+flowchart LR
+    Browser["Browser"] --> Nginx["Nginx (reverse proxy)"]
+    Nginx -->|"GET /grafana/"| Grafana["Grafana"]
+    Nginx -->|"GET /prometheus/"| Prometheus["Prometheus"]
+    Prometheus -->|"scrape: node_exporter:9100 / postgres_exporter:9187"| NodeExporter["node_exporter"]
+    Prometheus -->|"scrape: postgres_exporter:9187"| PostgresExporter["postgres_exporter"]
+    Prometheus -->|"scrape: localhost:9090"| PrometheusSelf["Prometheus"]
+    Prometheus -->|"scrape: alertmanager:9093"| Alertmanager["Alertmanager"]
+    Grafana -->|"query metrics"| Prometheus
+    Grafana -->|"query metrics"| Postgres["PostgreSQL"]
 ```
 
 ### Быстрый старт
@@ -63,7 +63,7 @@ cd infra-lab
 docker compose up -d
 ```
 
-Подождите 2–3 минуты, пока все сервисы инициализируются.
+Дождитесь, пока все сервисы не перейдут в статус `healthy` (см. `docker compose ps`).
 
 ### Доступные сервисы
 
@@ -71,8 +71,8 @@ docker compose up -d
 |--------|-----|------------|
 | Grafana | `http://localhost:8080/grafana/` | логин: admin / admin |
 | Prometheus | `http://localhost:8080/prometheus/` | UI самоотслеживания |
-| Alertmanager | `http://localhost:9093` (прямо) или через Nginx | маршрутизация алертов |
-| PostgreSQL | `localhost:5433` (demo/demo) | доступна извне |
+| Alertmanager | `http://127.0.0.1:9093` | loopback-only, маршрутизация алертов |
+| PostgreSQL | `127.0.0.1:5433` (demo/demo) | loopback-only, доступна для psql |
 
 ### bash-report — отчёт по логам Nginx
 
@@ -96,12 +96,18 @@ cd bash-report
 | Нагрузить CPU | `docker run --rm -it --cpus=2 ...` | HighCPUUsage (через 5 мин) |
 | Забить диск | `dd if=/dev/zero of=/tmp/fill bs=1M ...` | DiskSpaceLow (через 5 мин) |
 
+### Что ломалось и как починил
+
+<!-- TODO(owner): fill in with real problems from my own debugging log -->
+
 ### Ограничения
 
 - Нет HTTPS (только HTTP)
-- Нет авторизации для Prometheus/Alertmanager (dev-режим admin/admin)
+- Дефолтные учётные данные: Grafana `admin/admin`, PostgreSQL `demo/demo`; менять через `.env` (см. `.env.example`)
 - Данные PostgreSQL только через `seed.sql`
 - Алерты остаются в UI Alertmanager (нет внешней почты/Slack)
+- node_exporter на Docker Desktop показывает сетевые метрики Docker VM, а не физическую машину
+- Нет метрик контейнеров (нет cAdvisor); панель “Running Containers” не подлежит проверке
 
 ### Лицензия
 
@@ -125,10 +131,31 @@ Each component lives in its own folder with its own README, but together they fo
 | Component | Folder | Purpose |
 |-----------|--------|---------|
 | Observability stack | `/` (root) | Monitoring and alerting for host, DB and containers |
-| Grafana dashboards | `config/grafana/provisioning/dashboards/` | Pre-installed dashboards (CPU, RAM, Disk, network, containers) |
+| Grafana dashboards | `config/grafana/provisioning/dashboards/` | Pre-installed dashboards (CPU, RAM, Disk, network) |
 | Nginx reverse proxy | `config/nginx/` | Single entry point: `/`, `/grafana/`, `/prometheus/` |
 | Nginx access-log report | `bash-report/` | Report from `access.log` (status codes, top URLs/IPs) |
 | Test data | `seed.sql` | 50k transactions in PostgreSQL for demo dashboards |
+
+### Repository layout
+
+```text
+infra-lab/
+├── README.md
+├── docker-compose.yml
+├── .env.example
+├── seed.sql
+├── LICENSE
+├── .gitattributes
+├── .github/
+│   └── workflows/
+│       └── validate.yml
+├── config/
+│   ├── nginx/
+│   ├── prometheus/
+│   ├── alertmanager/
+│   └── grafana/
+└── bash-report/
+```
 
 ### Architecture
 
@@ -168,7 +195,7 @@ cd infra-lab
 docker compose up -d
 ```
 
-Wait 2–3 minutes for all services to initialize.
+Wait until all services are `healthy` (see `docker compose ps`).
 
 ### Available Services
 
@@ -176,8 +203,8 @@ Wait 2–3 minutes for all services to initialize.
 |---------|-----|------|
 | Grafana | `http://localhost:8080/grafana/` | login: admin / admin |
 | Prometheus | `http://localhost:8080/prometheus/` | self-monitoring UI |
-| Alertmanager | `http://localhost:9093` (direct) or via Nginx | alert routing UI |
-| PostgreSQL | `localhost:5433` (demo/demo) | external access |
+| Alertmanager | `http://127.0.0.1:9093` | loopback-only, alert routing UI |
+| PostgreSQL | `127.0.0.1:5433` (demo/demo) | loopback-only, available for psql |
 
 ### bash-report — Nginx access.log Report
 
@@ -198,15 +225,21 @@ The `TOP_N` variable sets the number of top entries (default: 5). Cron example (
 |------|---------|----------------|
 | Kill node_exporter | `docker stop infra-lab-node-exporter` | InstanceDown (after 30 s) |
 | Kill postgres_exporter | `docker stop infra-lab-postgres-exporter` | PostgresExporterDown (after 30 s) |
-| Spike CPU | `docker run --rm -it --cpus=2 ...` | HighCPUUsage (after 5 min) |
-| Fill disk | `dd if=/dev/zero of=/tmp/fill bs=1M ...` | DiskSpaceLow (after 5 min) |
+| Spike CPU | `docker run --rm --name cpu-load --cpus=2 alpine:3.20 sh -c 'timeout 120 sh -c "while :; do :; done" & timeout 120 sh -c "while :; do :; done" & wait'` | HighCPUUsage (after 5 min) |
+| Fill disk | `dd if=/dev/zero of=/tmp/infra_lab_fill bs=1M count=1024 && rm -f /tmp/infra_lab_fill` | DiskSpaceLow (after 5 min) |
+
+### What broke and how I fixed it
+
+<!-- TODO(owner): fill in with real problems from my own debugging log -->
 
 ### Limitations
 
 - No HTTPS (HTTP only)
-- No auth for Prometheus/Alertmanager (dev mode admin/admin)
+- Default credentials: Grafana `admin/admin`, PostgreSQL `demo/demo`; change via `.env` (see `.env.example`)
 - PostgreSQL data only via `seed.sql`
 - Alerts remain in Alertmanager UI (no external mail/Slack)
+- node_exporter on Docker Desktop shows network metrics for the Docker VM, not the physical host
+- No container metrics (no cAdvisor); the “Running Containers” panel cannot be verified
 
 ### License
 
