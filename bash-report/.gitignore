@@ -1,0 +1,7 @@
+report.txt
+*.report.txt
+*.log
+!sample/*.log
+.DS_Store
+.vscode/
+.idea/
