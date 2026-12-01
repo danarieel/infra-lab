@@ -1,0 +1,17 @@
+# =========================================================================
+# Grafana datasource: PostgreSQL (метрики БД от postgres_exporter)
+# =========================================================================
+apiVersion: 1
+datasources:
+  - name: 'PostgreSQL'
+    type: postgres
+    url: 'postgresql://demo:demo@db:5432/demo?sslmode=disable'
+    access: proxy
+    isDefault: false
+    editable: true
+    secureJsonData:
+      password: 'demo'
+    jsonData:
+      database: 'demo'
+      sslmode: disable
+      postgresVersion: '1600'

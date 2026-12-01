@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Infra Lab — Мониторинг и Наблюдаемость</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f0f2f5;
+            text-align: center;
+            padding: 50px;
+        }
+        .card {
+            background: white;
+            border-radius: 8px;
+            padding: 40px;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+            max-width: 600px;
+            margin: 0 auto;
+        }
+        h1 {
+            color: #333;
+        }
+        .links {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            align-items: center;
+        }
+        .link-card {
+            display: block;
+            background: #007bff;
+            color: white;
+            padding: 15px 30px;
+            text-decoration: none;
+            border-radius: 5px;
+            width: 300px;
+            transition: background 0.3s;
+        }
+        .link-card:hover {
+            background: #0056b3;
+        }
+        .badge {
+            display: inline-block;
+            background: #28a745;
+            color: white;
+            padding: 5px 10px;
+            border-radius: 4px;
+            font-size: 0.9em;
+        }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h1>Infra Lab</h1>
+        <p>Стенд для отработки навыков Observability</p>
+        <div class="links">
+            <a href="/grafana/" class="link-card">
+                📊 Grafana (визуализация)
+                <br><small style="opacity:0.8">Логин: admin / admin</small>
+            </a>
+            <a href="/prometheus/" class="link-card">
+                🔥 Prometheus (метрики и алерты)
+            </a>
+        </div>
+    </div>
+</body>
+</html>

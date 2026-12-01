@@ -1,0 +1,167 @@
+{
+  "dashboard": {
+    "id": null,
+    "uid": "infra-lab",
+    "title": "Infra Lab \u2014 Host & Container Metrics",
+    "timezone": "browser",
+    "width": "100%",
+    "height": "600",
+    "templating": {
+      "list": []
+    },
+    "panels": [
+      {
+        "type": "stat",
+        "title": "Host CPU Usage (avg 1m)",
+        "datasource": "Prometheus",
+        "targets": [
+          {
+            "expr": "100 - (avg by (instance) (rate(node_cpu_seconds_total{mode='idle'}[1m])) * 100)",
+            "legendFormat": "{{ instance }}",
+            "refId": "A"
+          }
+        ],
+        "options": {
+          "reduceOptions": {
+            "values": false,
+            "calculatedColor": false
+          },
+          "colorMode": "value",
+          "thresholds": {
+            "mode": "absolute",
+            "color": "gradient",
+            "thresholds": [
+              80,
+              90
+            ]
+          }
+        }
+      },
+      {
+        "type": "stat",
+        "title": "Host RAM Usage",
+        "datasource": "Prometheus",
+        "targets": [
+          {
+            "expr": "(1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100",
+            "legendFormat": "{{ instance }}",
+            "refId": "A"
+          }
+        ],
+        "options": {
+          "colorMode": "value",
+          "thresholds": {
+            "mode": "absolute",
+            "color": "gradient",
+            "thresholds": [
+              80,
+              90
+            ]
+          }
+        }
+      },
+      {
+        "type": "graph",
+        "title": "Network Receive (bytes/s)",
+        "datasource": "Prometheus",
+        "targets": [
+          {
+            "expr": "rate(node_network_receive_bytes_total[1m])",
+            "refId": "A",
+            "legendFormat": "{{ interface }}"
+          }
+        ],
+        "lines": true,
+        "linewidth": 2,
+        "yaxes": [
+          {
+            "format": "bitsize",
+            "label": "Bytes/s"
+          }
+        ]
+      },
+      {
+        "type": "graph",
+        "title": "Network Transmit (bytes/s)",
+        "datasource": "Prometheus",
+        "targets": [
+          {
+            "expr": "rate(node_network_transmit_bytes_total[1m])",
+            "refId": "A",
+            "legendFormat": "{{ interface }}"
+          }
+        ],
+        "lines": true,
+        "linewidth": 2,
+        "yaxes": [
+          {
+            "format": "bitsize",
+            "label": "Bytes/s"
+          }
+        ]
+      },
+      {
+        "type": "graph",
+        "title": "Disk Usage (%)",
+        "datasource": "Prometheus",
+        "targets": [
+          {
+            "expr": "node_filesystem_size_bytes{mountpoint=\"/\"}",
+            "refId": "A"
+          },
+          {
+            "expr": "node_filesystem_avail_bytes{mountpoint=\"/\"}",
+            "refId": "B"
+          }
+        ],
+        "lines": true,
+        "linewidth": 2,
+        "yaxes": [
+          {
+            "format": "percent",
+            "label": "Usage %"
+          }
+        ]
+      },
+      {
+        "type": "stat",
+        "title": "Running Containers",
+        "datasource": "Prometheus",
+        "targets": [
+          {
+            "expr": "count by (state) (container_boot_time_seconds{state=\"running\"})",
+            "refId": "A",
+            "legendFormat": "running"
+          }
+        ]
+      },
+      {
+        "type": "stat",
+        "title": "PostgreSQL Connections",
+        "datasource": "Prometheus",
+        "targets": [
+          {
+            "expr": "pg_stat_database_numbackends",
+            "refId": "A",
+            "legendFormat": "connections"
+          }
+        ],
+        "options": {
+          "colorMode": "value",
+          "thresholds": {
+            "mode": "absolute",
+            "color": "gradient",
+            "thresholds": [
+              80,
+              95
+            ]
+          }
+        }
+      }
+    ],
+    "schemaVersion": 38,
+    "version": 1
+  },
+  "folder": "",
+  "overwrite": false
+}

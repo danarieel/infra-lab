@@ -1,0 +1,14 @@
+.env
+*.env
+*.log
+data/
+volumes/
+pgdata/
+grafana-data/
+prometheus-data/
+.DS_Store
+.idea/
+.vscode/
+__pycache__/
+docker-pg-grafana/
+nginx-systemd-lab/

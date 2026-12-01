@@ -1,0 +1,133 @@
+# =========================================================================
+# Prometheus alerting rules
+# Сохраняем в /etc/prometheus/alerts.yml (подключается через rule_files)
+# =========================================================================
+groups:
+  - name: infra-lab.rules
+    interval: 30s
+    rules:
+      # -------------------------------------------------------------------
+      # Node Exporter недоступен (InstanceDown)
+      # -------------------------------------------------------------------
+      - alert: InstanceDown
+        expr: up{job="node_exporter"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Node Exporter is down"
+          description: "Node Exporter (host metrics) has been down for more than 30 seconds."
+
+      # -------------------------------------------------------------------
+      # PostgreSQL Exporter недоступен
+      # -------------------------------------------------------------------
+      - alert: PostgresExporterDown
+        expr: up{job="postgres_exporter"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL Exporter is down"
+          description: "PostgreSQL Exporter has been down for more than 30 seconds."
+
+      # -------------------------------------------------------------------
+      # Prometheus сам себя не видит
+      # -------------------------------------------------------------------
+      - alert: PrometheusDown
+        expr: up{job="prometheus"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Prometheus is down"
+          description: "Prometheus self-monitoring target is down."
+
+      # -------------------------------------------------------------------
+      # Alertmanager недоступен
+      # -------------------------------------------------------------------
+      - alert: AlertmanagerDown
+        expr: up{job="alertmanager"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Alertmanager is down"
+          description: "Alertmanager has been down for more than 30 seconds."
+
+      # -------------------------------------------------------------------
+      # High CPU usage (system-wide) > 80% за 5 минут
+      # -------------------------------------------------------------------
+      - alert: HighCPUUsage
+        expr: |
+          (1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m]))) * 100 > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage on {{ $labels.instance }}"
+          description: "CPU usage is above 80% for 5 minutes (current: {{ $value | printf \"%.1f\" }}%)."
+
+      # -------------------------------------------------------------------
+      # High Memory usage > 85%
+      # -------------------------------------------------------------------
+      - alert: HighMemoryUsage
+        expr: |
+          (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage on {{ $labels.instance }}"
+          description: "Memory usage is above 85% for 5 minutes (current: {{ $value | printf \"%.1f\" }}%)."
+
+      # -------------------------------------------------------------------
+      # Disk space low (< 10% free) on root filesystem
+      # -------------------------------------------------------------------
+      - alert: DiskSpaceLow
+        expr: |
+          (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) * 100 < 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Disk space low on {{ $labels.instance }}"
+          description: "Root filesystem has less than 10% free space (current: {{ $value | printf \"%.1f\" }}%)."
+
+      # -------------------------------------------------------------------
+      # PostgreSQL: too many connections (> 80% of max_connections)
+      # -------------------------------------------------------------------
+      - alert: PostgresHighConnections
+        expr: |
+          (pg_stat_database_numbackends / pg_settings_max_connections) * 100 > 80
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PostgreSQL high connections on {{ $labels.instance }}"
+          description: "PostgreSQL connection usage is above 80% of max_connections."
+
+      # -------------------------------------------------------------------
+      # PostgreSQL: replication lag (если репликация включена)
+      # -------------------------------------------------------------------
+      - alert: PostgresReplicationLag
+        expr: |
+          pg_replication_lag_bytes > 104857600
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PostgreSQL replication lag on {{ $labels.instance }}"
+          description: "Replication lag exceeds 100MB."
+
+      # -------------------------------------------------------------------
+      # PostgreSQL: long running queries (> 30s)
+      # -------------------------------------------------------------------
+      - alert: PostgresLongRunningQueries
+        expr: |
+          pg_stat_activity_max_tx_duration > 30
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PostgreSQL long running transaction on {{ $labels.instance }}"
+          description: "Transaction running longer than 30 seconds."

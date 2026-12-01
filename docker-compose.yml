@@ -1,0 +1,154 @@
+name: infra-lab
+
+services:
+  # =========================================================================
+  # Точка входа: nginx как reverse proxy
+  # /           -> локальная html-страница со ссылками
+  # /grafana    -> grafana:3000
+  # /prometheus -> prometheus:9090
+  # =========================================================================
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: infra-lab-nginx
+    ports:
+      - "8080:80"                 # главная точка входа на хосте
+    volumes:
+      - ./config/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./config/nginx/html:/usr/share/nginx/html:ro
+    depends_on:
+      - grafana
+      - prometheus
+    networks:
+      - infra-lab
+    restart: unless-stopped
+
+  # =========================================================================
+  # Prometheus — сбор метрик + мониторинг + алерты
+  # =========================================================================
+  prometheus:
+    image: prom/prometheus:v2.55.0
+    container_name: infra-lab-prometheus
+    ports:
+      - "9090:9090"
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --web.route-prefix=/prometheus/          # субпуть для reverse proxy
+      - --web.external-url=/prometheus/          # корректные absolute URLs в UI
+      - --web.listen-address=0.0.0.0:9090
+      - --storage.tsdb.path=/prometheus
+    volumes:
+      - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./config/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    depends_on:
+      - node_exporter
+      - alertmanager
+    networks:
+      - infra-lab
+    restart: unless-stopped
+
+  # =========================================================================
+  # Alertmanager — обработка алертов от Prometheus
+  # =========================================================================
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: infra-lab-alertmanager
+    ports:
+      - "9093:9093"
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --web.listen-address=0.0.0.0:9093
+    volumes:
+      - ./config/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    networks:
+      - infra-lab
+    restart: unless-stopped
+
+  # =========================================================================
+  # node_exporter — метрики хоста / ВМ (CPU, RAM, Disk, сеть и т.д.)
+  # =========================================================================
+  node_exporter:
+    image: quay.io/prometheus/node_exporter:1.8.2
+    container_name: infra-lab-node-exporter
+    pid: host                                          # собрать метрики ядра хоста
+    ports:
+      - "9100:9100"
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/host/rootfs:ro                           # дисковые метрики хоста
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --path.rootfs=/host/rootfs
+      - --collector.filesystem.ignored-mount-points=^/(sys|proc|dev|host|etc|run|dev/shm|var/lib/docker|var/lib/containers|var/run|var/log)($$|/)
+    networks:
+      - infra-lab
+    restart: unless-stopped
+
+  # =========================================================================
+  # postgres_exporter — метрики PostgreSQL (опционально, для мониторинга БД)
+  # =========================================================================
+  postgres_exporter:
+    image: quay.io/prometheuscommunity/postgres_exporter:v0.15.0
+    container_name: infra-lab-postgres-exporter
+    environment:
+      DATA_SOURCE_NAME: "postgresql://demo:demo@db:5432/demo?sslmode=disable"
+    ports:
+      - "9187:9187"
+    depends_on:
+      - db
+    networks:
+      - infra-lab
+    restart: unless-stopped
+
+  # =========================================================================
+  # PostgreSQL — БД из проекта docker-pg-grafana с seed.sql
+  # =========================================================================
+  db:
+    image: postgres:16
+    container_name: infra-lab-db
+    environment:
+      POSTGRES_USER: demo
+      POSTGRES_PASSWORD: demo
+      POSTGRES_DB: demo
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./seed.sql:/docker-entrypoint-initdb.d/seed.sql:ro
+    ports:
+      - "5433:5432"                                    # доступ извне для psql/дашбордов
+    networks:
+      - infra-lab
+    restart: unless-stopped
+
+  # =========================================================================
+  # Grafana — визуализация + предустановленный дашборд через provisioning
+  # =========================================================================
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: infra-lab-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      # Важно: субпуть /grafana/ для reverse proxy через nginx
+      - GF_SERVER_ROOT_URL=%(protocol)s://%(domain)s:%(http_port)s/grafana/
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on:
+      - prometheus
+      - db
+    networks:
+      - infra-lab
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  grafana-data:
+  prometheus-data:
+
+networks:
+  infra-lab:
+    driver: bridge
