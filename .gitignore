@@ -10,6 +10,7 @@ prometheus-data/
 .idea/
 .vscode/
 __pycache__/
+.venv/
 docker-pg-grafana/
 nginx-systemd-lab/
 !.env.example
