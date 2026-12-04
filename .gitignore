@@ -14,3 +14,4 @@ __pycache__/
 docker-pg-grafana/
 nginx-systemd-lab/
 !.env.example
+.clinerules
