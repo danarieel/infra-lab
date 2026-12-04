@@ -2,12 +2,12 @@
 
 import asyncio
 import logging
-import random
 import time
+from datetime import datetime, time as datetime_time, timedelta
+from zoneinfo import ZoneInfo
 from typing import Optional
 
 from aiogram import Bot
-from aiogram.enums import ChatAction
 
 from .config import get_config
 from .database import get_db, Database
@@ -63,23 +63,24 @@ class Scheduler:
             if not self._running:
                 break
             
-            # Re-check conditions before sending
+            # Defer due messages until the configured quiet-hours window ends.
+            quiet_until = self._quiet_hours_end_ts()
+            if quiet_until is not None:
+                await db.defer_scheduled_send(send["id"], quiet_until)
+                continue
+
+            # Re-check conditions immediately before sending.
             if not await self._should_send(send):
                 await db.mark_scheduled_send_failed(send["id"])
                 continue
             
-            # Show typing action
-            await self._show_typing(send["chat_id"], send["text"])
-            
-            # Wait for the delay
-            delay = self._calculate_delay(send["text"])
-            await asyncio.sleep(delay)
-            
-            # Final check before sending
-            if not await self._should_send(send):
+            # Re-validate immediately before delivery, including recovered queued sends.
+            is_safe, reason = check_reply_safety(send["text"])
+            if not is_safe:
+                logger.warning("Scheduled message %s rejected by safety filter: %s", send["id"], reason)
                 await db.mark_scheduled_send_failed(send["id"])
                 continue
-            
+
             # Send the message
             if self.dry_run:
                 logger.info("[DRY RUN] Would send to chat %s (len=%d)", send['chat_id'], len(send['text']))
@@ -96,6 +97,40 @@ class Scheduler:
                     logger.error("Failed to send scheduled message: %s", e)
                     await db.mark_scheduled_send_failed(send["id"])
     
+    def _quiet_hours_end_ts(self) -> Optional[int]:
+        """Return the next quiet-hours end timestamp, or None when sending is allowed."""
+        quiet_hours = getattr(self.config, "quiet_hours", None)
+        if not isinstance(quiet_hours, (list, tuple)) or len(quiet_hours) != 2:
+            return None
+
+        try:
+            start = datetime_time.fromisoformat(quiet_hours[0])
+            end = datetime_time.fromisoformat(quiet_hours[1])
+            timezone_name = getattr(self.config, "timezone", "Europe/Vilnius")
+            tz = ZoneInfo(timezone_name)
+            now = datetime.now(tz)
+        except (TypeError, ValueError, KeyError):
+            # Fail closed: malformed quiet-hours settings must never cause an early send.
+            logger.exception("Invalid timezone or quiet-hours configuration; deferring scheduled send")
+            return int(time.time()) + 300
+
+        local_time = now.time()
+        if start == end:
+            return None
+        if start < end:
+            if not start <= local_time < end:
+                return None
+            end_date = now.date()
+        elif local_time >= start:
+            end_date = now.date() + timedelta(days=1)
+        elif local_time < end:
+            end_date = now.date()
+        else:
+            return None
+
+        quiet_end = datetime.combine(end_date, end, tzinfo=tz)
+        return int(quiet_end.timestamp())
+
     async def _should_send(self, send: dict) -> bool:
         """Check if we should still send this message."""
         db = await get_db()
@@ -116,31 +151,6 @@ class Scheduler:
             return False
         
         return True
-    
-    def _calculate_delay(self, text: str) -> float:
-        """Calculate human-like delay for a reply."""
-        base_delay = random.uniform(*self.config.reply_delay_seconds)
-        typing_delay = len(text) / self.config.typing_speed_cps
-        return base_delay + typing_delay
-    
-    async def _show_typing(self, chat_id: int, text: str) -> None:
-        """Show typing action, refreshing every 4 seconds."""
-        delay = self._calculate_delay(text)
-        elapsed = 0
-        
-        while elapsed < delay and self._running:
-            try:
-                await self.bot.send_chat_action(
-                    chat_id=chat_id,
-                    action=ChatAction.TYPING,
-                    business_connection_id=self.business_connection_id
-                )
-            except Exception:
-                pass
-            
-            sleep_time = min(4, delay - elapsed)
-            await asyncio.sleep(sleep_time)
-            elapsed += sleep_time
     
     async def _cleanup_old_sends(self) -> None:
         """Clean up old scheduled sends."""

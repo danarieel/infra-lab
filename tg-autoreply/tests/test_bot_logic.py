@@ -1,5 +1,6 @@
 """Tests for bot business logic."""
 
+import asyncio
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -25,6 +26,7 @@ class TestBotLogic:
             bot = TgAutoreplyBot(dry_run=True)
             bot.owner_id = 123456
             bot.business_connection_id = "test_conn"
+            bot.bot = AsyncMock()
             return bot
 
     @pytest.mark.asyncio
@@ -89,9 +91,13 @@ class TestBotLogic:
             reason="test"
         )
 
-        with patch("tg_autoreply.bot.get_db", return_value=db),              patch("tg_autoreply.bot.get_model_client") as mock_model,              patch("tg_autoreply.bot.schedule_reply", new_callable=AsyncMock) as mock_schedule:
-            mock_model.return_value.generate_reply = AsyncMock(return_value=model_response)
-            await bot._process_incoming_message(123, 999, "hello", [])
+        from freezegun import freeze_time
+        with freeze_time("2024-01-15 08:00:00"):
+            with patch("tg_autoreply.bot.get_db", return_value=db), \
+                 patch("tg_autoreply.bot.get_model_client") as mock_model, \
+                 patch("tg_autoreply.bot.schedule_reply", new_callable=AsyncMock) as mock_schedule:
+                mock_model.return_value.generate_reply = AsyncMock(return_value=model_response)
+                await bot._process_incoming_message(123, 999, "hello", [])
 
             mock_schedule.assert_called_once()
             db.increment_bot_replies.assert_called_with(123)
@@ -175,7 +181,9 @@ class TestBotLogic:
         task = asyncio.create_task(bot._heartbeat_loop())
         await asyncio.sleep(0.1)
         bot._running = False
-        await task
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
         
         # Verify heartbeat file was created
         assert heartbeat_path.exists(), "Heartbeat file should be created"
@@ -184,23 +192,12 @@ class TestBotLogic:
         heartbeat_path.unlink(missing_ok=True)
 
     @pytest.mark.asyncio
-    async def test_no_message_text_in_logs(self, bot):
-        """Third-party message text should never appear in logs (canary test)."""
+    async def test_no_message_text_in_logs(self, bot, caplog):
+        """Third-party message text should never appear in scheduler logs."""
         import logging
-        from io import StringIO
-        
-        # Capture log output
-        log_stream = StringIO()
-        handler = logging.StreamHandler(log_stream)
-        handler.setLevel(logging.INFO)
-        logger = logging.getLogger("tg_autoreply.scheduler")
-        logger.addHandler(handler)
-        logger.setLevel(logging.INFO)
-        
+
         canary = "CANARY-9f3a"
         test_text = f"Hello {canary} world"
-        
-        # Mock DB and model response
         db = AsyncMock()
         db.get_pending_scheduled_sends = AsyncMock(return_value=[{
             "id": 1,
@@ -209,46 +206,26 @@ class TestBotLogic:
             "created_ts": 1000,
             "business_connection_id": "test"
         }])
-        db.get_state = AsyncMock(return_value=None)
-        db.get_chat = AsyncMock(return_value={"blocked": False})
-        db.get_last_my_message_ts = AsyncMock(return_value=None)
         db.mark_scheduled_send_sent = AsyncMock()
-        
-        # Import scheduler inside test to get the logger
+
         from tg_autoreply.scheduler import Scheduler
         from aiogram import Bot
-        
-        mock_bot = AsyncMock(spec=Bot)
-        
-        scheduler = Scheduler(mock_bot, "test_conn", dry_run=True)
+
+        scheduler = Scheduler(AsyncMock(spec=Bot), "test_conn", dry_run=True)
         scheduler._running = True
-        
-        # Mock the should_send to return True
         scheduler._should_send = AsyncMock(return_value=True)
-        scheduler._show_typing = AsyncMock()
-        scheduler._calculate_delay = lambda text: 0.01  # Fast delay for test
-        
-        # Mock bot methods
-        mock_bot.send_chat_action = AsyncMock()
-        
-        # Run the scheduler loop briefly
-        task = asyncio.create_task(scheduler._run_loop())
-        await asyncio.sleep(0.05)
-        scheduler._running = False
-        await task
-        
-        # Check logs
-        log_output = log_stream.getvalue()
-        
-        # Verify canary text does NOT appear in logs
-        assert canary not in log_output, f"Canary text '{canary}' leaked in logs: {log_output}"
-        
-        # Verify that chat_id and length ARE logged (safe info)
-        assert "123" in log_output, "Chat ID should be logged"
-        assert str(len(test_text)) in log_output, "Message length should be logged"
-        
-        # Cleanup
-        logger.removeHandler(handler)
+
+        from freezegun import freeze_time
+        caplog.set_level(logging.INFO, logger="tg_autoreply.scheduler")
+        with freeze_time("2024-01-15 08:00:00"):
+            with patch("tg_autoreply.scheduler.get_db", new=AsyncMock(return_value=db)), \
+                 patch("tg_autoreply.scheduler.check_reply_safety", return_value=(True, "")):
+                await scheduler._process_scheduled_sends()
+
+        log_output = caplog.text
+        assert "[DRY RUN] Would send to chat 123" in log_output
+        assert canary not in log_output
+        db.mark_scheduled_send_sent.assert_awaited_once_with(1)
 
     @pytest.mark.asyncio
     async def test_owner_only_commands(self, bot):
@@ -388,3 +365,60 @@ class TestBotLogic:
                 
                 # Should schedule reply outside quiet hours
                 mock_schedule.assert_called_once()
+
+@pytest.mark.asyncio
+async def test_scheduler_defers_scheduled_send_during_quiet_hours():
+    """A queued message must wait until quiet hours end, not be dropped or sent."""
+    from datetime import datetime, timezone
+    from freezegun import freeze_time
+    from aiogram import Bot
+    from tg_autoreply.scheduler import Scheduler
+
+    db = AsyncMock()
+    db.get_pending_scheduled_sends = AsyncMock(return_value=[{
+        "id": 7,
+        "chat_id": 123,
+        "text": "A delayed reply",
+        "created_ts": 1000,
+        "business_connection_id": "test",
+    }])
+    db.defer_scheduled_send = AsyncMock()
+    db.mark_scheduled_send_sent = AsyncMock()
+
+    scheduler = Scheduler(AsyncMock(spec=Bot), "test_conn")
+    scheduler.config.quiet_hours = ["00:00", "08:00"]
+    scheduler.config.timezone = "Europe/Vilnius"
+    scheduler._running = True
+    scheduler._should_send = AsyncMock(return_value=True)
+
+    expected_send_at = int(datetime(2024, 1, 15, 6, 0, tzinfo=timezone.utc).timestamp())
+    with freeze_time("2024-01-15 02:00:00"):
+        with patch("tg_autoreply.scheduler.get_db", new=AsyncMock(return_value=db)):
+            await scheduler._process_scheduled_sends()
+
+    db.defer_scheduled_send.assert_awaited_once_with(7, expected_send_at)
+    db.mark_scheduled_send_sent.assert_not_awaited()
+    scheduler._should_send.assert_not_awaited()
+
+@pytest.mark.asyncio
+async def test_shutdown_cancels_background_tasks():
+    """Shutdown should cancel and await background loops before closing resources."""
+    with patch("tg_autoreply.bot.get_config"), patch("tg_autoreply.bot.get_env") as mock_env:
+        mock_env.return_value = {
+            "BOT_TOKEN": "test",
+            "OPENROUTER_API_KEY": "test",
+            "OWNER_ID": "123456",
+        }
+        bot = TgAutoreplyBot(dry_run=True)
+
+    bot.bot = AsyncMock()
+    task = asyncio.create_task(asyncio.sleep(60))
+    bot._running = True
+    bot._background_tasks = [task]
+
+    with patch("tg_autoreply.bot.close_db", new=AsyncMock()):
+        await bot.shutdown()
+
+    assert task.cancelled()
+    assert bot._background_tasks == []
+

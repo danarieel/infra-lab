@@ -35,8 +35,8 @@ TOP_N="${TOP_N:-5}"
   awk '{print $9}' "$LOG" | sort | uniq -c | sort -rn
   echo
   echo "Top $TOP_N URLs:"
-  awk '{print $7}' "$LOG" | sort | uniq -c | sort -rn | head -n "$TOP_N"
+  awk '{print $7}' "$LOG" | sort | uniq -c | sort -rn | sed -n "1,${TOP_N}p"
   echo
   echo "Top $TOP_N IPs:"
-  awk '{print $1}' "$LOG" | sort | uniq -c | sort -rn | head -n "$TOP_N"
+  awk '{print $1}' "$LOG" | sort | uniq -c | sort -rn | sed -n "1,${TOP_N}p"
 } | tee "$OUT"

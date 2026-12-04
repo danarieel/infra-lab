@@ -1,24 +1,25 @@
 [Unit]
 Description=Telegram Business Auto-Reply Bot
-After=network.target
+Wants=network-online.target
+After=network-online.target
 
 [Service]
 Type=simple
 User=%i
-WorkingDirectory=/home/qbd/projects/infra-lab/tg-autoreply
-EnvironmentFile=/home/qbd/projects/infra-lab/tg-autoreply/.env
-ExecStart=/home/qbd/projects/infra-lab/tg-autoreply/.venv/bin/python -m tg_autoreply
+WorkingDirectory=%h/projects/infra-lab/tg-autoreply
+EnvironmentFile=%h/projects/infra-lab/tg-autoreply/.env
+ExecStart=%h/projects/infra-lab/tg-autoreply/.venv/bin/python -m tg_autoreply
 Restart=on-failure
 RestartSec=10
 StandardOutput=journal
 StandardError=journal
 
-# Security hardening
+# Security hardening. Home is readable for code/config, writable only in data/logs.
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
-ProtectHome=yes
-ReadWritePaths=/home/qbd/projects/infra-lab/tg-autoreply/data /home/qbd/projects/infra-lab/tg-autoreply/logs
+ProtectHome=read-only
+ReadWritePaths=%h/projects/infra-lab/tg-autoreply/data %h/projects/infra-lab/tg-autoreply/logs
 
 [Install]
 WantedBy=multi-user.target

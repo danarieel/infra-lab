@@ -1,113 +1,137 @@
 # infra-lab
 
-[English](#english) | [Русский](#русский)
+[Русский](#русский) | [English](#english)
 
 ---
 
 ## Русский
 
-### Описание
+### Что это
 
-`infra-lab` — монорепозиторий с модульными компонентами для отработки навыков **Observability** (мониторинг, алертинг, визуализация) и управления логами. В репозитории собраны в единую систему:
+`infra-lab` — развивающаяся персональная self-hosted платформа. Сейчас репозиторий содержит начальную инфраструктурную лабораторию: мониторинг Linux/VM и PostgreSQL, сбор метрик, алертинг, визуализацию и небольшой Telegram Business bot как отдельный опциональный сервис. Долгосрочная цель — один понятный, безопасный и восстанавливаемый сервер для постоянно работающих сервисов, автоматизаций и AI-инструментов.
 
-1. **Observability stack** — Prometheus + Alertmanager + Grafana + node_exporter + postgres_exporter + PostgreSQL, точка входа через Nginx.
-2. **bash-report** — Bash/awk анализатор `access.log` nginx (статусы, топ URL/IP), запускаемый вручную или через cron.
+Направление развития: [Roadmap](docs/ROADMAP.md). Текущий состав сервисов: [Service catalog](docs/SERVICE_CATALOG.md). Базовые требования к безопасности: [Security baseline](docs/SECURITY_BASELINE.md).
 
-Каждый компонент живёт в своей папке и имеет собственный README, но вместе образует один учебный стенд.
-
-### Компоненты
-
-| Компонент | Папка | Назначение |
-|-----------|-------|------------|
-| Observability stack | `/` (корень) | Мониторинг и алертинг хоста, БД и контейнеров |
-| Grafana дашборды | `config/grafana/provisioning/dashboards/` | Предустановленные дашборды (CPU, RAM, Disk, сеть) |
-| Nginx reverse proxy | `config/nginx/` | Единая точка входа: `/`, `/grafana/`, `/prometheus/` |
-| Nginx access-log отчёт | `bash-report/` | Отчёт по `access.log` (коды ответов, топ URL/IP) |
-| Тестовые данные | `seed.sql` | 50 000 транзакций в PostgreSQL для демо-дашбордов |
-
-### Стек
-
-| Компонент | Версия |
-|-----------|--------|
-| Nginx | `1.27-alpine` |
-| Prometheus | `v2.55.0` |
-| Alertmanager | `v0.27.0` |
-| node_exporter | `1.8.2` |
-| postgres_exporter | `v0.15.0` |
-| PostgreSQL | `16` |
-| Grafana | `11.4.0` |
+Проект показывает не просто запуск контейнеров, а связку компонентов: exporters собирают метрики, Prometheus хранит их и вычисляет alert rules, Alertmanager маршрутизирует уведомления, Grafana визуализирует данные, Nginx даёт единую точку входа.
 
 ### Архитектура
 
 ```mermaid
 flowchart LR
-    Browser["Browser"] --> Nginx["Nginx (reverse proxy)"]
-    Nginx -->|"GET /grafana/"| Grafana["Grafana"]
-    Nginx -->|"GET /prometheus/"| Prometheus["Prometheus"]
-    Prometheus -->|"scrape: node_exporter:9100 / postgres_exporter:9187"| NodeExporter["node_exporter"]
-    Prometheus -->|"scrape: postgres_exporter:9187"| PostgresExporter["postgres_exporter"]
-    Prometheus -->|"scrape: localhost:9090"| PrometheusSelf["Prometheus"]
-    Prometheus -->|"scrape: alertmanager:9093"| Alertmanager["Alertmanager"]
-    Grafana -->|"query metrics"| Prometheus
-    Grafana -->|"query metrics"| Postgres["PostgreSQL"]
+    Browser --> Nginx
+    Nginx --> Grafana
+    Nginx --> Prometheus
+    Prometheus --> NodeExporter
+    Prometheus --> PostgresExporter
+    Prometheus --> Alertmanager
+    PostgresExporter --> PostgreSQL
+    Grafana --> Prometheus
+    Grafana --> PostgreSQL
+    Bot["Telegram Business bot (optional)"] --> OpenRouter
+    Bot --> SQLite
 ```
 
-### Быстрый старт
+### Состав
+
+| Компонент | Назначение |
+|---|---|
+| Nginx | Reverse proxy и статическая стартовая страница |
+| Prometheus | Сбор метрик и вычисление alert rules |
+| Alertmanager | Группировка и маршрутизация алертов |
+| Grafana | Дашборд по хосту и PostgreSQL |
+| node_exporter | Метрики ОС/VM: CPU, RAM, filesystem, network |
+| postgres_exporter | Метрики PostgreSQL |
+| PostgreSQL | Тестовая БД с демонстрационными данными из `seed.sql` |
+| tg-autoreply | Отдельный Telegram Business bot: LLM-черновики, ручное подтверждение и opt-in auto mode |
+| bash-report | Bash/awk-отчёт по Nginx access.log |
+
+Это лабораторный стенд, а не production-ready платформа. На Docker Desktop метрики node_exporter могут относиться к Linux VM Docker, а не к физической ОС. Метрики отдельных контейнеров не собираются.
+
+### Быстрый запуск
+
+Требуется Docker Engine с Compose plugin.
 
 ```bash
-# 1. Клонирование
 git clone https://github.com/danarieel/infra-lab.git
 cd infra-lab
-
-# 2. Запуск мониторинг-стека
-docker compose up -d
+cp .env.example .env
 ```
 
-Дождитесь, пока все сервисы не перейдут в статус `healthy` (см. `docker compose ps`).
+Заполните в `.env` как минимум `POSTGRES_PASSWORD` и `GRAFANA_ADMIN_PASSWORD`. Значения в примере — placeholders, не готовые пароли.
 
-### Доступные сервисы
+```bash
+docker compose config -q
+docker compose up -d
+docker compose ps
+```
 
-| Сервис | URL | Примечание |
-|--------|-----|------------|
-| Grafana | `http://localhost:8080/grafana/` | логин: admin / admin |
-| Prometheus | `http://localhost:8080/prometheus/` | UI самоотслеживания |
-| Alertmanager | `http://127.0.0.1:9093` | loopback-only, маршрутизация алертов |
-| PostgreSQL | `127.0.0.1:5433` (demo/demo) | loopback-only, доступна для psql |
+### Интерфейсы
 
-### bash-report — отчёт по логам Nginx
+| Сервис | Адрес |
+|---|---|
+| Стартовая страница | http://localhost:8080/ |
+| Grafana | http://localhost:8080/grafana/ |
+| Prometheus | http://localhost:8080/prometheus/ |
+| Alertmanager | http://127.0.0.1:9093/ |
+| PostgreSQL | localhost:5433 (доступ только с хоста) |
+
+Учётные данные Grafana и PostgreSQL задаются через `.env`. Все опубликованные порты (Nginx, Alertmanager и PostgreSQL) привязаны к loopback и доступны только с локальной машины.
+
+### Telegram bot (опционально)
+
+Бот не запускается вместе с основным стеком. Для него нужны Telegram Business bot token, OpenRouter API key и Telegram owner ID. Заполните соответствующие `TG_AUTOREPLY_*` переменные в корневом `.env`, затем запустите:
+
+```bash
+docker compose --profile bot up -d tg-autoreply
+docker compose logs -f tg-autoreply
+```
+
+В Compose dry-run включён по умолчанию: бот может готовить черновики, но не отправляет сообщения в бизнес-чаты. Для реальной отправки явно задайте `TG_AUTOREPLY_DRY_RUN=false` после проверки конфигурации. По умолчанию используется review mode: отправка требует подтверждения владельца; auto mode включается отдельно для конкретного чата. Сначала проверяйте работу на тестовых чатах; это экспериментальный персональный инструмент, а не автономный production-агент.
+
+Персональный prompt, Telegram-экспорты, история чатов и локальная база не должны попадать в Git. В репозитории хранится только безопасный шаблон `tg-autoreply/prompts/personal.example.txt`; личный `personal.txt` создаётся локально и исключён из Git и Docker image.
+
+Подробности: [tg-autoreply/README.md](tg-autoreply/README.md).
+
+### bash-report
 
 ```bash
 cd bash-report
 ./report.sh sample/access.log report.txt
 ```
 
-Переменная `TOP_N` задаёт количество топ-записей (по умолчанию 5). Пример cron (каждые 5 минут):
+Переменная `TOP_N` задаёт число строк в топах. Скрипт рассчитан на стандартный Nginx combined access log.
 
-```bash
-*/5 * * * * /path/to/report.sh /var/log/nginx/access.log /var/log/report.txt
+### Структура репозитория
+
+```text
+.
+├── .github/workflows/       # CI validation
+├── docs/                    # Roadmap, service catalog and security baseline
+├── config/
+│   ├── alertmanager/
+│   ├── grafana/
+│   ├── nginx/
+│   └── prometheus/
+├── tg-autoreply/            # Telegram bot
+├── bash-report/             # access.log analyzer
+├── docker-compose.yml
+├── seed.sql
+└── README.md
 ```
 
-### Сценарии отладки (Observability)
+### Проверки CI
 
-| Цель | Команда | Ожидаемый алерт |
-|------|---------|-----------------|
-| Убить node_exporter | `docker stop infra-lab-node-exporter` | InstanceDown (через 30 с) |
-| Убить postgres_exporter | `docker stop infra-lab-postgres-exporter` | PostgresExporterDown (через 30 с) |
-| Нагрузить CPU | `docker run --rm -it --cpus=2 ...` | HighCPUUsage (через 5 мин) |
-| Забить диск | `dd if=/dev/zero of=/tmp/fill bs=1M ...` | DiskSpaceLow (через 5 мин) |
+GitHub Actions проверяет Docker Compose-конфигурацию, собирает образ Telegram-бота, запускает полный базовый стек, проверяет Grafana datasources, Prometheus scrape targets и PostgreSQL metric query, затем выполняет Python-тесты, ShellCheck и тест большого access log. CI не проверяет реальные Telegram/OpenRouter API-вызовы и не заменяет эксплуатационные проверки на целевом сервере.
 
-### Что ломалось и как починил
+### Известные ограничения
 
-<!-- TODO(owner): fill in with real problems from my own debugging log -->
-
-### Ограничения
-
-- Нет HTTPS (только HTTP)
-- Дефолтные учётные данные: Grafana `admin/admin`, PostgreSQL `demo/demo`; менять через `.env` (см. `.env.example`)
-- Данные PostgreSQL только через `seed.sql`
-- Алерты остаются в UI Alertmanager (нет внешней почты/Slack)
-- node_exporter на Docker Desktop показывает сетевые метрики Docker VM, а не физическую машину
-- Нет метрик контейнеров (нет cAdvisor); панель “Running Containers” не подлежит проверке
+- HTTP без TLS: предназначено для локальной лаборатории, не публикуйте интерфейсы напрямую в интернет.
+- Образы используют явные version tags, но не закреплены по digest; плавающие major/minor tags могут со временем указывать на новые сборки.
+- Нет cAdvisor: метрики отдельных контейнеров не собираются.
+- На Docker Desktop node_exporter может видеть Docker VM, а не хостовую Windows/macOS систему.
+- Alertmanager настроен на учебный receiver без внешних уведомлений.
+- PostgreSQL seed-данные применяются только при первой инициализации пустого volume.
+- Алерты репликации PostgreSQL требуют отдельной настройки репликации и не являются активным сценарием этой standalone-конфигурации.
 
 ### Лицензия
 
@@ -117,129 +141,129 @@ MIT
 
 ## English
 
-### Description
+### Overview
 
-`infra-lab` — a monorepo with modular components for practicing **Observability** (monitoring, alerting, visualization) and log management. The repository brings together a single system:
+`infra-lab` is an evolving personal self-hosted platform. The repository currently contains its initial infrastructure lab: Linux/VM and PostgreSQL monitoring, metrics collection, alerting and visualization, plus a small optional Telegram Business bot. The long-term goal is a clear, secure and recoverable single-server platform for always-on services, automation and AI tools.
 
-1. **Observability stack** — Prometheus + Alertmanager + Grafana + node_exporter + postgres_exporter + PostgreSQL, with Nginx as a single entry point.
-2. **bash-report** — Bash/awk analyzer of nginx `access.log` (status codes, top URLs/IPs), runnable manually or via cron.
+See the [roadmap](docs/ROADMAP.md), [service catalog](docs/SERVICE_CATALOG.md) and [security baseline](docs/SECURITY_BASELINE.md).
 
-Each component lives in its own folder with its own README, but together they form one learning lab.
-
-### Components
-
-| Component | Folder | Purpose |
-|-----------|--------|---------|
-| Observability stack | `/` (root) | Monitoring and alerting for host, DB and containers |
-| Grafana dashboards | `config/grafana/provisioning/dashboards/` | Pre-installed dashboards (CPU, RAM, Disk, network) |
-| Nginx reverse proxy | `config/nginx/` | Single entry point: `/`, `/grafana/`, `/prometheus/` |
-| Nginx access-log report | `bash-report/` | Report from `access.log` (status codes, top URLs/IPs) |
-| Test data | `seed.sql` | 50k transactions in PostgreSQL for demo dashboards |
-
-### Repository layout
-
-```text
-infra-lab/
-├── README.md
-├── docker-compose.yml
-├── .env.example
-├── seed.sql
-├── LICENSE
-├── .gitattributes
-├── .github/
-│   └── workflows/
-│       └── validate.yml
-├── config/
-│   ├── nginx/
-│   ├── prometheus/
-│   ├── alertmanager/
-│   └── grafana/
-└── bash-report/
-```
+The project demonstrates a complete observability path: exporters expose metrics, Prometheus scrapes and evaluates alert rules, Alertmanager routes alerts, Grafana visualizes the data, and Nginx provides a single entry point.
 
 ### Architecture
 
-```
-                                ┌─────────────┐
-                                │   browser   │
-                                └──────┬──────┘
-                                       │ HTTP :8080
-                         ┌─────────────▼─────────────┐
-                         │      Nginx (proxy)        │
-                         │   /        → index.html   │
-                         │   /grafana/   → Grafana   │
-                         │   /prometheus/ → Prometheus│
-                         └─────────────┬─────────────┘
-                                       │
-           ┌───────────────────────────┼───────────────────────────┐
-           │                           │                           │
-   ┌───────▼───────┐   ┌───────▼───────┐   ┌───────▼───────┐   ┌───────▼───────┐
-   │ Grafana:3000  │   │ Prometheus:9090│   │Alertmanager:9093│   │  PostgreSQL │
-   │   dashboards  │   │ metrics+alerts │   │ alert routing   │   │  demo/demo  │
-   └───────▲───────┘   └───────▼───────┘   └───────▲───────┘   └───────▲───────┘
-           │                   │                   │                   │
-   ┌───────┴───────┐   ┌───────┴───────┐   ┌───────┴───────┐
-   │   node_exporter│   │postgres_exporter│
-   │  host metrics  │   │   DB metrics    │
-   └───────────────┘   └─────────────────┘
+```mermaid
+flowchart LR
+    Browser --> Nginx
+    Nginx --> Grafana
+    Nginx --> Prometheus
+    Prometheus --> NodeExporter
+    Prometheus --> PostgresExporter
+    Prometheus --> Alertmanager
+    PostgresExporter --> PostgreSQL
+    Grafana --> Prometheus
+    Grafana --> PostgreSQL
+    Bot["Telegram Business bot (optional)"] --> OpenRouter
+    Bot --> SQLite
 ```
 
-### Quick Start
+### Components
+
+| Component | Purpose |
+|---|---|
+| Nginx | Reverse proxy and static landing page |
+| Prometheus | Metrics scraping and alert-rule evaluation |
+| Alertmanager | Alert grouping and routing |
+| Grafana | Host and PostgreSQL dashboards |
+| node_exporter | OS/VM metrics: CPU, RAM, filesystem and network |
+| postgres_exporter | PostgreSQL metrics |
+| PostgreSQL | Demo database initialized from `seed.sql` |
+| tg-autoreply | Optional Telegram Business bot with LLM drafts, human approval and per-chat opt-in auto mode |
+| bash-report | Bash/awk report for Nginx access logs |
+
+This is a learning lab, not a production-ready platform. With Docker Desktop, node_exporter may report metrics for the Docker Linux VM rather than the physical host. Per-container metrics are not collected.
+
+### Quick start
+
+Requires Docker Engine with the Compose plugin.
 
 ```bash
-# 1. Clone
 git clone https://github.com/danarieel/infra-lab.git
 cd infra-lab
-
-# 2. Start monitoring stack
-docker compose up -d
+cp .env.example .env
 ```
 
-Wait until all services are `healthy` (see `docker compose ps`).
+Set at least `POSTGRES_PASSWORD` and `GRAFANA_ADMIN_PASSWORD` in `.env`. Example values are placeholders, not usable passwords.
 
-### Available Services
+```bash
+docker compose config -q
+docker compose up -d
+docker compose ps
+```
 
-| Service | URL | Note |
-|---------|-----|------|
-| Grafana | `http://localhost:8080/grafana/` | login: admin / admin |
-| Prometheus | `http://localhost:8080/prometheus/` | self-monitoring UI |
-| Alertmanager | `http://127.0.0.1:9093` | loopback-only, alert routing UI |
-| PostgreSQL | `127.0.0.1:5433` (demo/demo) | loopback-only, available for psql |
+### Interfaces
 
-### bash-report — Nginx access.log Report
+| Service | Address |
+|---|---|
+| Landing page | http://localhost:8080/ |
+| Grafana | http://localhost:8080/grafana/ |
+| Prometheus | http://localhost:8080/prometheus/ |
+| Alertmanager | http://127.0.0.1:9093/ |
+| PostgreSQL | localhost:5433 (host-only access) |
+
+Grafana and PostgreSQL credentials are configured through `.env`. All published ports (Nginx, Alertmanager and PostgreSQL) are bound to loopback and are accessible only from the local machine.
+
+### Optional Telegram bot
+
+The bot is not started with the core stack. It requires a Telegram Business bot token, an OpenRouter API key and the Telegram owner ID. Set the corresponding `TG_AUTOREPLY_*` variables in the root `.env`, then run:
+
+```bash
+docker compose --profile bot up -d tg-autoreply
+docker compose logs -f tg-autoreply
+```
+
+Compose enables dry-run by default: the bot can prepare drafts but will not send messages to business chats. Set `TG_AUTOREPLY_DRY_RUN=false` explicitly only after checking the configuration. Review mode is the default: the owner must approve delivery; auto mode is enabled separately per chat. Start with test chats. This is an experimental personal tool, not an autonomous production agent.
+
+See [tg-autoreply/README.md](tg-autoreply/README.md) for details.
+
+### bash-report
 
 ```bash
 cd bash-report
 ./report.sh sample/access.log report.txt
 ```
 
-The `TOP_N` variable sets the number of top entries (default: 5). Cron example (every 5 minutes):
+The `TOP_N` environment variable controls the number of entries in each ranking. The script expects the standard Nginx combined access-log format.
 
-```bash
-*/5 * * * * /path/to/report.sh /var/log/nginx/access.log /var/log/report.txt
+### Repository layout
+
+```text
+.
+├── .github/workflows/       # CI validation
+├── config/
+│   ├── alertmanager/
+│   ├── grafana/
+│   ├── nginx/
+│   └── prometheus/
+├── tg-autoreply/            # Telegram bot
+├── bash-report/             # access.log analyzer
+├── docker-compose.yml
+├── seed.sql
+└── README.md
 ```
 
-### Debugging Scenarios (Observability)
+### CI checks
 
-| Goal | Command | Expected Alert |
-|------|---------|----------------|
-| Kill node_exporter | `docker stop infra-lab-node-exporter` | InstanceDown (after 30 s) |
-| Kill postgres_exporter | `docker stop infra-lab-postgres-exporter` | PostgresExporterDown (after 30 s) |
-| Spike CPU | `docker run --rm --name cpu-load --cpus=2 alpine:3.20 sh -c 'timeout 120 sh -c "while :; do :; done" & timeout 120 sh -c "while :; do :; done" & wait'` | HighCPUUsage (after 5 min) |
-| Fill disk | `dd if=/dev/zero of=/tmp/infra_lab_fill bs=1M count=1024 && rm -f /tmp/infra_lab_fill` | DiskSpaceLow (after 5 min) |
+GitHub Actions validates Compose, builds the Telegram bot image, starts the core stack, checks Grafana datasources, Prometheus scrape targets and a PostgreSQL metric query, then runs Python tests, ShellCheck and a large access-log test. CI does not call real Telegram/OpenRouter APIs and does not replace operational checks on the target server.
 
-### What broke and how I fixed it
+### Known limitations
 
-<!-- TODO(owner): fill in with real problems from my own debugging log -->
-
-### Limitations
-
-- No HTTPS (HTTP only)
-- Default credentials: Grafana `admin/admin`, PostgreSQL `demo/demo`; change via `.env` (see `.env.example`)
-- PostgreSQL data only via `seed.sql`
-- Alerts remain in Alertmanager UI (no external mail/Slack)
-- node_exporter on Docker Desktop shows network metrics for the Docker VM, not the physical host
-- No container metrics (no cAdvisor); the “Running Containers” panel cannot be verified
+- HTTP only, without TLS. Intended for a local lab; do not expose the interfaces directly to the internet.
+- Images use explicit version tags but are not pinned by digest; floating major/minor tags may resolve to newer builds over time.
+- No cAdvisor: per-container metrics are not collected.
+- On Docker Desktop, node_exporter may see the Docker VM rather than the Windows/macOS host.
+- Alertmanager uses a no-op educational receiver; no external notifications are configured.
+- PostgreSQL seed data is applied only when the data volume is initialized for the first time.
+- PostgreSQL replication alerts require a separately configured replication setup and are not an active scenario in this standalone configuration.
 
 ### License
 

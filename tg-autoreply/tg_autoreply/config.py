@@ -26,7 +26,6 @@ class Config(BaseModel):
     history_retention_days: int = 30
     models: ModelsConfig = Field(default_factory=ModelsConfig)
     max_reply_chars: int = 400
-    persona: str | None = None
     use_style_examples: bool = True
 
 
