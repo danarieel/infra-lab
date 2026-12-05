@@ -160,24 +160,16 @@ class TestModelResponseValidation:
         assert resp.confidence == 0.0
         assert resp.reason == ""
 
-    def test_persona_prompt_contains_chelovek(self):
-        """Test that persona prompt contains 'человек' and doesn't contain old style examples."""
-        # Direct test: verify the prompt file contains the persona text
-        from pathlib import Path
-        prompt_path = Path(__file__).parent.parent / "prompts" / "personal.txt"
-        content = prompt_path.read_text(encoding="utf-8")
-        
-        # Verify persona text is in the prompt
-        assert "человек" in content
-        assert "валар моргулис" in content
-        assert "человек слушает" in content
-        
-        # Verify old style examples are NOT in the prompt
-        assert "здравствуйте" not in content
-        assert "трейдингом не занимаюсь" not in content
-        
-        # Verify the prompt has the new sections
-        assert "КАК Я ПИШУ (образ: Джакен Хгар" in content
-        assert "ПРИМЕРЫ МОЕГО СТИЛЯ:" in content
-        assert "у человека нет имени" in content
-        assert "валар моргулис" in content
+    def test_model_client_uses_sanitized_example_prompt(self):
+        """A fresh checkout should load the generic prompt template."""
+        with patch("tg_autoreply.model_client.get_config") as mock_config:
+            with patch("tg_autoreply.model_client.get_env") as mock_env:
+                mock_config.return_value = MagicMock(use_style_examples=False)
+                mock_env.return_value = {"OPENROUTER_API_KEY": "test-key"}
+                client = ModelClient()
+
+        prompt = client._system_prompt.casefold()
+        assert "черновики ответов" in prompt
+        assert "не выдумывай факты" in prompt
+        assert "needs_human" in prompt
+        assert "@qbdude" not in prompt

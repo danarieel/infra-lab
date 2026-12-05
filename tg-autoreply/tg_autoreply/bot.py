@@ -1,13 +1,18 @@
 """Main bot logic for tg-autoreply."""
 
 import asyncio
+import html
 import logging
+import re
 import random
 import time
 from pathlib import Path
+from datetime import datetime, time as datetime_time
+from zoneinfo import ZoneInfo
 from typing import Optional
 
 from aiogram import Bot, Dispatcher, F, types
+from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ChatAction, ParseMode
 from aiogram.filters import Command, CommandObject
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
@@ -41,10 +46,11 @@ class TgAutoreplyBot:
         self.scheduler: Optional[Scheduler] = None
         self.business_connection_id: Optional[str] = None
         self._running = False
+        self._background_tasks: list[asyncio.Task] = []
     
     async def initialize(self) -> None:
         """Initialize bot and dispatcher."""
-        self.bot = Bot(token=self.bot_token, parse_mode=ParseMode.HTML)
+        self.bot = Bot(token=self.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
         self.dp = Dispatcher()
         
         # Register handlers
@@ -69,14 +75,12 @@ class TgAutoreplyBot:
         self.dp.deleted_business_messages.register(self._on_deleted_business_messages)
         
         # Owner commands (private messages)
-        self.dp.message.register(self._on_owner_command, F.from_user.id == self.owner_id)
+        self.dp.message.register(self._on_owner_command, F.from_user.id == self.owner_id, Command())
+        self.dp.message.register(self._on_draft_edit, F.from_user.id == self.owner_id, F.reply_to_message)
         
         # Owner callback queries (inline buttons)
         self.dp.callback_query.register(self._on_owner_callback, F.from_user.id == self.owner_id)
-        
-        # Owner reply to draft message (for Edit)
-        self.dp.message.register(self._on_draft_edit, F.from_user.id == self.owner_id, F.reply_to_message)
-    
+            
     async def start_polling(self) -> None:
         """Start long polling."""
         if not self.dp:
@@ -88,11 +92,11 @@ class TgAutoreplyBot:
         if self.scheduler:
             await self.scheduler.start()
         
-        # Start draft expiration task
-        asyncio.create_task(self._draft_expiration_loop())
-
-        # Start heartbeat task (touches /tmp/heartbeat every 30s)
-        asyncio.create_task(self._heartbeat_loop())
+        # Track background tasks so shutdown can cancel and await them cleanly.
+        self._background_tasks = [
+            asyncio.create_task(self._draft_expiration_loop(), name="draft-expiration"),
+            asyncio.create_task(self._heartbeat_loop(), name="heartbeat"),
+        ]
 
         # Start polling with required allowed_updates
         allowed_updates = [
@@ -125,6 +129,12 @@ class TgAutoreplyBot:
     async def shutdown(self) -> None:
         """Shutdown bot gracefully."""
         self._running = False
+
+        for task in self._background_tasks:
+            task.cancel()
+        if self._background_tasks:
+            await asyncio.gather(*self._background_tasks, return_exceptions=True)
+            self._background_tasks.clear()
         
         if self.scheduler:
             await self.scheduler.stop()
@@ -246,8 +256,8 @@ class TgAutoreplyBot:
                         chat_id=self.owner_id,
                         message_id=draft["dm_msg_id"],
                         text=f"⏭ <b>Draft cancelled</b> (you wrote in this chat)\n\n"
-                             f"Chat: {draft.get('chat_title', 'Unknown')}\n"
-                             f"Reply: <i>{draft['reply']}</i>",
+                             f"Chat: {html.escape(str(draft.get('chat_title', 'Unknown')))}\n"
+                             f"Reply: <i>{html.escape(draft['reply'])}</i>",
                         parse_mode=ParseMode.HTML
                     )
                 except Exception:
@@ -308,15 +318,21 @@ class TgAutoreplyBot:
                     f"Chat: {chat_id}\n"
                     f"Type: {model_response.chat_type}\n"
                     f"Confidence: {model_response.confidence:.2f}\n"
-                    f"Reason: {model_response.reason}\n\n"
-                    f"Message: {text}\n\n"
-                    f"Proposed reply: {model_response.reply or '(empty)'}",
+                    f"Reason: {html.escape(str(model_response.reason))}\n\n"
+                    f"Message: {html.escape(text)}\n\n"
+                    f"Proposed reply: {html.escape(model_response.reply or '(empty)')}",
                     chat_id=chat_id
                 )
             return
         
         is_auto = chat and chat.get("mode") == "auto"
-        can_auto = is_auto and model_response.chat_type in ("stranger", "pitch") and model_response.confidence >= 0.8
+        requires_human_review = self._is_job_related(text) or self._is_quiet_hours()
+        can_auto = (
+            is_auto
+            and not requires_human_review
+            and model_response.chat_type in ("stranger", "pitch")
+            and model_response.confidence >= 0.8
+        )
         
         if can_auto:
             delay = self._calculate_total_delay(model_response.reply)
@@ -334,7 +350,7 @@ class TgAutoreplyBot:
                 f"Type: {model_response.chat_type}\n"
                 f"Confidence: {model_response.confidence:.2f}\n"
                 f"Delay: {delay:.0f}s\n\n"
-                f"Reply: {model_response.reply}",
+                f"Reply: {html.escape(model_response.reply)}",
                 chat_id=chat_id
             )
         else:
@@ -342,6 +358,37 @@ class TgAutoreplyBot:
                 chat_id, msg_id, text, model_response
             )
     
+    @staticmethod
+    def _is_job_related(text: str) -> bool:
+        """Keep recruitment and job-offer conversations out of automatic sending."""
+        if re.search(r"\b(?:hr|offer|interview|vacancy|recruiter|resume|cv)\b", text, re.IGNORECASE):
+            return True
+        lowered = text.casefold()
+        return any(marker in lowered for marker in (
+            "ваканси", "собеседован", "резюме", "рекрутер", "оффер", "позици"
+        ))
+
+    def _is_quiet_hours(self) -> bool:
+        """Return whether local time is inside the configured quiet-hours window."""
+        quiet_hours = getattr(self.config, "quiet_hours", None)
+        if not isinstance(quiet_hours, (list, tuple)) or len(quiet_hours) != 2:
+            return False
+
+        timezone_name = getattr(self.config, "timezone", "Europe/Vilnius")
+        if not isinstance(timezone_name, str):
+            timezone_name = "Europe/Vilnius"
+
+        try:
+            start = datetime_time.fromisoformat(quiet_hours[0])
+            end = datetime_time.fromisoformat(quiet_hours[1])
+            local_time = datetime.now(ZoneInfo(timezone_name)).time()
+        except (TypeError, ValueError, KeyError):
+            logger.exception("Invalid timezone or quiet-hours configuration; disabling automatic replies")
+            return True
+
+        if start <= end:
+            return start <= local_time < end
+        return local_time >= start or local_time < end
     def _calculate_total_delay(self, reply: str) -> float:
         base_delay = random.uniform(*self.config.reply_delay_seconds)
         typing_delay = len(reply) / self.config.typing_speed_cps
@@ -370,12 +417,12 @@ class TgAutoreplyBot:
             chat_id=self.owner_id,
             text=(
                 f"📝 <b>Draft for review</b>\n\n"
-                f"Chat: {chat_title} (<code>{chat_id}</code>)\n"
+                f"Chat: {html.escape(str(chat_title))} (<code>{chat_id}</code>)\n"
                 f"Type: {model_response.chat_type}\n"
                 f"Confidence: {model_response.confidence:.2f}\n"
-                f"Reason: {model_response.reason}\n\n"
-                f"Incoming: {incoming_text}\n\n"
-                f"Proposed reply:\n<blockquote>{model_response.reply}</blockquote>"
+                f"Reason: {html.escape(str(model_response.reason))}\n\n"
+                f"Incoming: {html.escape(incoming_text)}\n\n"
+                f"Proposed reply:\n<blockquote>{html.escape(model_response.reply)}</blockquote>"
             ),
             parse_mode=ParseMode.HTML,
             reply_markup=builder.as_markup()
@@ -404,7 +451,7 @@ class TgAutoreplyBot:
         chat_title = chat.title or chat.username or str(chat.id)
         
         await self._notify_owner(
-            f"📎 Non-text message in chat {chat_title} (<code>{chat.id}</code>)\n"
+            f"📎 Non-text message in chat {html.escape(str(chat_title))} (<code>{chat.id}</code>)\n"
             f"Type: {msg_type}",
             chat_id=chat.id
         )
@@ -439,7 +486,7 @@ class TgAutoreplyBot:
                         chat_id=self.owner_id,
                         message_id=draft["dm_msg_id"],
                         text=f"⏰ <b>Draft expired</b> (no action within {self.config.review_timeout_minutes} min)\n\n"
-                             f"Reply: <i>{draft['reply']}</i>",
+                             f"Reply: <i>{html.escape(draft['reply'])}</i>",
                         parse_mode=ParseMode.HTML
                     )
                 except Exception:
@@ -547,7 +594,7 @@ class TgAutoreplyBot:
             blocked_emoji = "🚫" if chat["blocked"] else ""
             title = chat["title"] or chat["username"] or "Unknown"
             lines.append(
-                f"{mode_emoji} {blocked_emoji} <code>{chat['chat_id']}</code> — {title} "
+                f"{mode_emoji} {blocked_emoji} <code>{chat['chat_id']}</code> — {html.escape(str(title))} "
                 f"(mode: {chat['mode']}, replies: {chat['bot_replies_in_a_row']})"
             )
         await message.reply("\n".join(lines), parse_mode=ParseMode.HTML)
@@ -603,7 +650,7 @@ class TgAutoreplyBot:
         await db.increment_bot_replies(draft["chat_id"])
         await callback.message.edit_text(
             f"✅ <b>Draft sent</b> (will be delivered in {delay:.0f}s)\n\n"
-            f"Reply: <blockquote>{draft['reply']}</blockquote>",
+            f"Reply: <blockquote>{html.escape(draft['reply'])}</blockquote>",
             parse_mode=ParseMode.HTML
         )
     
@@ -616,7 +663,7 @@ class TgAutoreplyBot:
             return
         await callback.message.edit_text(
             f"✏️ <b>Edit draft</b> — reply to this message with new text\n\n"
-            f"Current: <blockquote>{draft['reply']}</blockquote>",
+            f"Current: <blockquote>{html.escape(draft['reply'])}</blockquote>",
             parse_mode=ParseMode.HTML
         )
         await db.set_state(f"editing_draft_{callback.message.message_id}", str(draft_id))
@@ -649,7 +696,7 @@ class TgAutoreplyBot:
         builder.adjust(3)
         await message.reply_to_message.edit_text(
             f"✏️ <b>Draft edited</b>\n\n"
-            f"New reply: <blockquote>{new_reply}</blockquote>",
+            f"New reply: <blockquote>{html.escape(new_reply)}</blockquote>",
             parse_mode=ParseMode.HTML,
             reply_markup=builder.as_markup()
         )

@@ -1,67 +1,36 @@
-# Автозапуск infra-lab при загрузке системы
+# Personal WSL auto-start notes
 
-## Что уже сделано
+This file documents one local WSL deployment, not a portable part of the project. The systemd unit `infra-lab.service` and Windows scheduled task are machine-specific and are not shipped in this repository. Adjust paths, distribution name and service user before using these notes.
 
-1. ✅ Создан systemd сервис: `/etc/systemd/system/infra-lab.service`
-2. ✅ WSL настроен с `systemd=true` в `/etc/wsl.conf`
-3. ⏳ Осталось выполнить команды от имени sudo
+## Start the stack manually
 
-## Команды для выполнения вручную
+From the repository root inside WSL:
 
 ```bash
-# Включить и запустить сервис infra-lab
-sudo systemctl enable infra-lab.service
-sudo systemctl start infra-lab.service
+docker compose up -d
+docker compose ps
+```
 
-# Проверить статус
+## Optional systemd integration
+
+If you have created a local `infra-lab.service` that runs `docker compose up -d` from this checkout, enable it with:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now infra-lab.service
 systemctl status infra-lab.service
 ```
 
-## Настройка автозапуска WSL в Windows
+The service must point to the actual repository path and run as a user that can access Docker.
 
-Выполните в PowerShell от имени администратора:
+## Optional Windows Task Scheduler integration
 
-```powershell
-# Создает задачу в планировщике для автозапуска WSL при загрузке Windows
-$action = New-ScheduledTaskAction -Execute 'wsl.exe' -Argument '-d Ubuntu -e true'
-$trigger = New-ScheduledTaskTrigger -AtStartup
-$principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-Register-ScheduledTask -Action $action -Trigger $trigger -Principal $principal -TaskName 'WSL Auto-Start Ubuntu' -Description 'Starts WSL Ubuntu distribution on system startup' -Force
-```
+WSL distributions are registered per Windows user. Configure the task to run in that user's context rather than assuming the `SYSTEM` account can access the same distribution. A logon trigger is generally more suitable than a machine-startup trigger for a user-owned WSL environment.
 
-## Проверка после перезагрузки
+## Troubleshooting
 
 ```bash
-# После перезагрузки Windows -> WSL -> infra-lab
-# Проверить, что контейнеры запущены
 docker compose ps
-
-# Проверить логи infra-lab
-journalctl -u infra-lab.service -f
-```
-
-## Что запускается
-
-При загрузке:
-1. Windows запускает WSL (через Scheduled Task)
-2. WSL запускает systemd (systemd=true в /etc/wsl.conf)
-3. systemd запускает infra-lab.service
-4. infra-lab.service делает `docker compose up -d` в `/home/qbd/projects/infra-lab`
-5. Поднимаются контейнеры: nginx, prometheus, grafana, alertmanager, db, node_exporter, postgres_exporter
-6. Опционально (профиль bot): tg-autoreply
-
-## Команды управления
-
-```bash
-# Остановить
-sudo systemctl stop infra-lab.service
-
-# Перезапустить
-sudo systemctl restart infra-lab.service
-
-# Логи
-journalctl -u infra-lab.service -f
-
-# Статус контейнеров
-docker compose ps
+docker compose logs --tail=100
+journalctl -u infra-lab.service -n 100 --no-pager
 ```
