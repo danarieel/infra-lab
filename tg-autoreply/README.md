@@ -28,16 +28,19 @@ Telegram Business bot that drafts and sends replies on my personal account to st
 1. Message @userinfobot (or @RawDataBot)
 2. Copy your numeric user ID
 
-### 3. Configure
+### 3. Configure (standalone run)
 
 ```bash
 cd tg-autoreply
 cp .env.example .env
-# Edit .env with your values:
-# BOT_TOKEN=...
-# OPENROUTER_API_KEY=...
-# OWNER_ID=123456789
+# Set BOT_TOKEN, OPENROUTER_API_KEY and OWNER_ID in this file.
 ```
+
+For Docker Compose, configure the root `.env` instead: use `TG_AUTOREPLY_BOT_TOKEN`, `TG_AUTOREPLY_OPENROUTER_API_KEY` and `TG_AUTOREPLY_OWNER_ID`. The Compose service maps these names to the variables expected by the application. `TG_AUTOREPLY_DRY_RUN=true` is the safe default; set it to `false` only when you intend to enable real delivery.
+
+### Private persona prompt
+
+The repository contains only `prompts/personal.example.txt`. Copy it to `prompts/personal.txt` and customize that local file with your own style and details. In Docker Compose, bot state is stored in the named volume `bot-data`; include that volume in backups. The private file is excluded by `.gitignore` and `.dockerignore`, and the prompts directory is mounted read-only into the container. Never commit Telegram exports, real chat histories, style examples or personal identifiers. If `personal.txt` is absent, the bot falls back to the generic example prompt.
 
 ```bash
 # Edit config.yaml with your models (get free model IDs from https://openrouter.ai/models)
@@ -102,10 +105,7 @@ systemctl status tg-autoreply@qbd
 journalctl -u tg-autoreply@qbd -f
 ```
 
-The service file expects:
-- Working directory: `/home/qbd/projects/infra-lab/tg-autoreply`
-- Virtual environment at `.venv/bin/python`
-- `.env` file in the project root
+The service template expects the repository at `~/projects/infra-lab/tg-autoreply`, a virtual environment at `.venv/bin/python`, and a standalone `.env` file in that directory. Adjust the paths if your checkout is elsewhere.
 
 #### Option B: Docker Compose (recommended for infra-lab)
 
@@ -119,7 +119,7 @@ TG_AUTOREPLY_OWNER_ID=123456789
 Then:
 ```bash
 # From infra-lab root
-docker compose up -d tg-autoreply
+docker compose --profile bot up -d tg-autoreply
 
 # Logs
 docker compose logs -f tg-autoreply
@@ -182,8 +182,8 @@ Settings -> Telegram Business -> Chatbots -> Remove bot.
 ### Sending
 
 - Delay = `random(60, 360)` + `len(reply) / 6` seconds
-- Shows "typing" action, refreshes every 4s
-- Respects quiet hours (00:00-08:00 default)
+- Uses a scheduled delay; it does not send Telegram typing indicators
+- Respects quiet hours (00:00-08:00 default); already queued sends are deferred until the window ends
 - Before send: re-checks paused, blocked, owner wrote since draft
 - Persisted in SQLite -> survives restarts
 
@@ -203,14 +203,11 @@ Every reply checked before it reaches you or Telegram:
 tg-autoreply/
 ├── .env.example          # Environment variables template
 ├── config.yaml           # Configuration (with defaults)
-├── run.ps1               # Windows run script (venv + logging)
-├── install_task.ps1      # Windows Task Scheduler registration
 ├── requirements.txt      # Python dependencies
 ├── prompts/
-│   └── personal.txt      # System prompt (Russian)
-├── data/
-│   ├── style_examples.json  # Extracted style pairs (gitignored)
-│   └── bot.db               # SQLite database (gitignored)
+│   ├── personal.example.txt # Sanitized generic template (tracked)
+│   └── personal.txt         # Private local override (gitignored)
+├── data/                   # Persistent SQLite state (Docker named volume)
 ├── scripts/
 │   └── extract_style.py  # Telegram export -> style examples
 ├── logs/                 # Rotating logs (gitignored)

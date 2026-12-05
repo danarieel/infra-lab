@@ -2,7 +2,7 @@
   "dashboard": {
     "id": null,
     "uid": "infra-lab",
-    "title": "Infra Lab \u2014 Host & Container Metrics",
+    "title": "Infra Lab — Host & PostgreSQL Metrics",
     "timezone": "browser",
     "width": "100%",
     "height": "600",
@@ -13,7 +13,10 @@
       {
         "type": "stat",
         "title": "Host CPU Usage (avg 1m)",
-        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
         "targets": [
           {
             "expr": "100 - (avg by (instance) (rate(node_cpu_seconds_total{mode='idle'}[1m])) * 100)",
@@ -40,7 +43,10 @@
       {
         "type": "stat",
         "title": "Host RAM Usage",
-        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
         "targets": [
           {
             "expr": "(1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100",
@@ -63,7 +69,10 @@
       {
         "type": "graph",
         "title": "Network Receive (bytes/s)",
-        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
         "targets": [
           {
             "expr": "rate(node_network_receive_bytes_total[1m])",
@@ -83,7 +92,10 @@
       {
         "type": "graph",
         "title": "Network Transmit (bytes/s)",
-        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
         "targets": [
           {
             "expr": "rate(node_network_transmit_bytes_total[1m])",
@@ -103,15 +115,15 @@
       {
         "type": "graph",
         "title": "Disk Usage (%)",
-        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
         "targets": [
           {
-            "expr": "node_filesystem_size_bytes{mountpoint=\"/\"}",
-            "refId": "A"
-          },
-          {
-            "expr": "node_filesystem_avail_bytes{mountpoint=\"/\"}",
-            "refId": "B"
+            "expr": "(1 - (node_filesystem_avail_bytes{mountpoint=\"/\"} / node_filesystem_size_bytes{mountpoint=\"/\"})) * 100",
+            "refId": "A",
+            "legendFormat": "{{ instance }}"
           }
         ],
         "lines": true,
@@ -125,20 +137,11 @@
       },
       {
         "type": "stat",
-        "title": "Running Containers",
-        "datasource": { "type": "prometheus", "uid": "prometheus" },
-        "targets": [
-          {
-            "expr": "count by (state) (container_boot_time_seconds{state=\"running\"})",
-            "refId": "A",
-            "legendFormat": "running"
-          }
-        ]
-      },
-      {
-        "type": "stat",
         "title": "PostgreSQL Connections",
-        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
         "targets": [
           {
             "expr": "pg_stat_database_numbackends",
@@ -161,7 +164,10 @@
       {
         "type": "stat",
         "title": "Prometheus Targets Up",
-        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
         "targets": [
           {
             "expr": "sum(up)",
@@ -170,12 +176,28 @@
           }
         ],
         "options": {
-          "reduceOptions": { "values": false, "calculatedColor": false },
+          "reduceOptions": {
+            "values": false,
+            "calculatedColor": false
+          },
           "colorMode": "value",
           "graphMode": "none",
           "justifyMode": "auto",
           "textMode": "value",
-          "thresholds": { "mode": "absolute", "color": "green", "steps": [{ "color": "red", "value": null }, { "color": "green", "value": 1 }] }
+          "thresholds": {
+            "mode": "absolute",
+            "color": "green",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
         }
       }
     ],

@@ -286,6 +286,14 @@ class Database:
         await self._pool.commit()
         return cursor.lastrowid
 
+    async def defer_scheduled_send(self, send_id: int, send_at: int) -> None:
+        """Move a pending send to a later timestamp, e.g. after quiet hours."""
+        await self.execute(
+            "UPDATE scheduled_sends SET send_at = ? WHERE id = ? AND status = 'pending'",
+            (send_at, send_id)
+        )
+        await self._pool.commit()
+
     async def get_pending_scheduled_sends(self) -> list[dict]:
         """Get all pending scheduled sends that are due."""
         now = int(time.time())

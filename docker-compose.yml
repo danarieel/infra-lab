@@ -9,9 +9,8 @@ services:
   # =========================================================================
   nginx:
     image: nginx:1.27-alpine
-    container_name: infra-lab-nginx
     ports:
-      - "8080:80"                 # главная точка входа на хосте
+      - "127.0.0.1:8080:80"        # local-only entry point; do not expose the lab to the LAN
     volumes:
       - ./config/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./config/nginx/html:/usr/share/nginx/html:ro
@@ -35,7 +34,6 @@ services:
   # =========================================================================
   prometheus:
     image: prom/prometheus:v2.55.0
-    container_name: infra-lab-prometheus
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --web.route-prefix=/prometheus/          # субпуть для reverse proxy
@@ -64,7 +62,6 @@ services:
   # =========================================================================
   alertmanager:
     image: prom/alertmanager:v0.27.0
-    container_name: infra-lab-alertmanager
     ports:
       - "127.0.0.1:9093:9093"
     command:
@@ -87,7 +84,6 @@ services:
   # =========================================================================
   node_exporter:
     image: prom/node-exporter:v1.8.2
-    container_name: infra-lab-node-exporter
     pid: host                                          # собрать метрики ядра хоста
     volumes:
       - /proc:/host/proc:ro
@@ -108,9 +104,10 @@ services:
   # =========================================================================
   postgres_exporter:
     image: prometheuscommunity/postgres-exporter:v0.15.0
-    container_name: infra-lab-postgres-exporter
     environment:
-      DATA_SOURCE_NAME: postgresql://${POSTGRES_USER:-demo}:${POSTGRES_PASSWORD:-demo}@db:5432/${POSTGRES_DB:-demo}?sslmode=disable
+      DATA_SOURCE_URI: db:5432/${POSTGRES_DB:-demo}?sslmode=disable
+      DATA_SOURCE_USER: ${POSTGRES_USER:-demo}
+      DATA_SOURCE_PASS: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     depends_on:
       db:
         condition: service_healthy
@@ -123,21 +120,20 @@ services:
   # =========================================================================
   db:
     image: postgres:16
-    container_name: infra-lab-db
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-demo}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-demo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-demo}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./seed.sql:/docker-entrypoint-initdb.d/seed.sql:ro
     ports:
-      - "127.0.0.1:5433:5432"                                    # доступ извне для psql/дашбордов
+      - "127.0.0.1:5433:5432"                                    # доступ с хоста, только loopback
     networks:
       - infra-lab
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U demo -d demo"]
+      test: ["CMD-SHELL", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -148,10 +144,12 @@ services:
   # =========================================================================
   grafana:
     image: grafana/grafana:11.4.0
-    container_name: infra-lab-grafana
     environment:
       - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
-      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}
+      - POSTGRES_USER=${POSTGRES_USER:-demo}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      - POSTGRES_DB=${POSTGRES_DB:-demo}
       # Важно: субпуть /grafana/ для reverse proxy через nginx
       - GF_SERVER_ROOT_URL=http://localhost:8080/grafana/
       - GF_SERVER_SERVE_FROM_SUB_PATH=true
@@ -182,17 +180,26 @@ services:
     build:
       context: ./tg-autoreply
       dockerfile: ./deploy/Dockerfile
-    container_name: infra-lab-tg-autoreply
-    env_file:
-      - ./tg-autoreply/.env
     environment:
       - BOT_TOKEN=${TG_AUTOREPLY_BOT_TOKEN}
       - OPENROUTER_API_KEY=${TG_AUTOREPLY_OPENROUTER_API_KEY}
       - OWNER_ID=${TG_AUTOREPLY_OWNER_ID}
+      - DRY_RUN=${TG_AUTOREPLY_DRY_RUN:-true}
+      - PYTHONDONTWRITEBYTECODE=1
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    pids_limit: 100
+    mem_limit: 512m
     volumes:
-      - ./tg-autoreply/data:/app/data
-      - ./tg-autoreply/logs:/app/logs
+      - bot-data:/app/data
       - ./tg-autoreply/config.yaml:/app/config.yaml:ro
+      - ./tg-autoreply/prompts:/app/prompts:ro
     networks:
       - infra-lab
     restart: unless-stopped
@@ -202,13 +209,14 @@ services:
         max-size: "10m"
         max-file: "3"
     healthcheck:
-      test: ["CMD", "python", "-c", "import sys; sys.exit(0)"]
+      test: ["CMD", "python", "-c", "from pathlib import Path; import time; p=Path(\"/tmp/heartbeat\"); assert p.is_file() and time.time() - p.stat().st_mtime < 90"]
       interval: 60s
       timeout: 10s
       retries: 3
       start_period: 30s
 
 volumes:
+  bot-data:
   pgdata:
   grafana-data:
   prometheus-data:

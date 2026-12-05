@@ -1,17 +1,17 @@
-# =========================================================================
-# Grafana datasource: PostgreSQL (метрики БД от postgres_exporter)
-# =========================================================================
+# Grafana datasource: direct SQL access to the application PostgreSQL database.
+# PostgreSQL exporter metrics are collected through the Prometheus datasource.
 apiVersion: 1
 datasources:
   - name: 'PostgreSQL'
     type: postgres
-    url: 'postgresql://demo:demo@db:5432/demo?sslmode=disable'
+    url: 'db:5432'
+    user: '$__env{POSTGRES_USER}'
     access: proxy
     isDefault: false
     editable: true
     secureJsonData:
-      password: 'demo'
+      password: '$__env{POSTGRES_PASSWORD}'
     jsonData:
-      database: 'demo'
+      database: '$__env{POSTGRES_DB}'
       sslmode: disable
       postgresVersion: '1600'
