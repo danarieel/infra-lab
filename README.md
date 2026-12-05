@@ -1,10 +1,10 @@
 # infra-lab
 
-[EN](#english) | [RU](#русский)
+[EN](#english) | [RU](#russian)
 
-## English
+<a id="english"></a>
 
-### Overview
+## Overview
 
 `infra-lab` is an evolving personal self-hosted platform. The repository currently contains an infrastructure lab for Linux/VM and PostgreSQL monitoring, metrics collection, alerting and visualization, plus a small optional Telegram Business bot.
 
@@ -15,7 +15,7 @@ The long-term goal is a clear, secure and recoverable single-server platform for
 - [Security baseline](docs/SECURITY_BASELINE.md) — baseline security requirements.
 - [Telegram bot](tg-autoreply/README.md) — bot architecture and setup.
 
-### Architecture
+## Architecture
 
 ~~~mermaid
 flowchart LR
@@ -34,7 +34,7 @@ flowchart LR
 
 Nginx provides a local entry point. Exporters expose metrics, Prometheus scrapes them and evaluates alert rules, Alertmanager processes alerts, and Grafana visualizes the data.
 
-### Components
+## Components
 
 | Component | Purpose |
 |---|---|
@@ -50,7 +50,7 @@ Nginx provides a local entry point. Exporters expose metrics, Prometheus scrapes
 
 This is a learning lab, not a production-ready platform. With Docker Desktop, node_exporter may report metrics for the Docker Linux VM rather than the physical host. Per-container metrics are not collected.
 
-### Requirements
+## Requirements
 
 - Docker Engine.
 - Docker Compose plugin.
@@ -58,7 +58,7 @@ This is a learning lab, not a production-ready platform. With Docker Desktop, no
 
 The optional Telegram bot additionally requires a Telegram Business bot token, an OpenRouter API key and the Telegram owner ID.
 
-### Quick start
+## Quick start
 
 ~~~bash
 git clone https://github.com/danarieel/infra-lab.git
@@ -74,7 +74,7 @@ docker compose up -d
 docker compose ps
 ~~~
 
-### Environment variables
+## Environment variables
 
 All variables are configured in the root `.env` file. Never commit real values to Git.
 
@@ -90,7 +90,7 @@ All variables are configured in the root `.env` file. Never commit real values t
 | `TG_AUTOREPLY_OWNER_ID` | Telegram owner ID | Bot only |
 | `TG_AUTOREPLY_DRY_RUN` | Disable real message delivery | Optional, default: `true` |
 
-### Interfaces
+## Interfaces
 
 | Service | Address |
 |---|---|
@@ -102,7 +102,7 @@ All variables are configured in the root `.env` file. Never commit real values t
 
 Nginx, Alertmanager and PostgreSQL are published on loopback only. They are accessible from the local machine and are not intended for direct LAN or internet access. Grafana and Prometheus are available through Nginx.
 
-### Day-to-day commands
+## Day-to-day commands
 
 ~~~bash
 # Service status
@@ -121,7 +121,7 @@ docker compose down
 
 `docker compose down` preserves named volumes. Do not use `docker compose down -v` unless you intentionally want to delete PostgreSQL, Grafana, Prometheus and bot data.
 
-### Optional Telegram bot
+## Optional Telegram bot
 
 The bot is not started with the core stack. Set the required `TG_AUTOREPLY_*` variables in the root `.env`, then run:
 
@@ -138,7 +138,7 @@ Personal prompts, Telegram exports, chat history and the local database must sta
 
 See [tg-autoreply/README.md](tg-autoreply/README.md) for details.
 
-### bash-report
+## bash-report
 
 The utility analyzes standard Nginx combined access logs:
 
@@ -149,7 +149,7 @@ cd bash-report
 
 The `TOP_N` environment variable controls the number of entries in each ranking. The report is written to the specified output file.
 
-### Repository layout
+## Repository layout
 
 ~~~text
 .
@@ -168,13 +168,13 @@ The `TOP_N` environment variable controls the number of entries in each ranking.
 └── README.md
 ~~~
 
-### CI
+## CI
 
 GitHub Actions validates Docker Compose, scans the repository for secrets, builds the Telegram bot image and runs a smoke test of the core stack. It also checks Grafana datasources, Prometheus targets and a PostgreSQL metric query, then runs Python tests, ShellCheck and a large access-log test.
 
 CI does not call real Telegram/OpenRouter APIs and does not replace operational checks on the target server.
 
-### Known limitations
+## Known limitations
 
 - HTTP only, without TLS. Intended for a local lab; do not expose the interfaces directly to the internet.
 - Images use explicit version tags but are not pinned by digest; floating major/minor tags may resolve to newer builds over time.
@@ -186,15 +186,17 @@ CI does not call real Telegram/OpenRouter APIs and does not replace operational 
 - PostgreSQL seed data is applied only when the data volume is initialized for the first time.
 - PostgreSQL replication alerts require a separately configured replication setup and are not active in this standalone configuration.
 
-### License
+## License
 
 MIT
 
 ---
 
-## Русский
+---
 
-### О проекте
+<a id="russian"></a>
+
+## О проекте
 
 `infra-lab` — развивающаяся персональная self-hosted платформа. Сейчас репозиторий содержит базовый инфраструктурный стенд: мониторинг Linux/VM и PostgreSQL, сбор метрик, алертинг, визуализацию и небольшой Telegram Business bot как отдельный опциональный сервис.
 
@@ -205,7 +207,7 @@ MIT
 - [Security baseline](docs/SECURITY_BASELINE.md) — базовые требования безопасности.
 - [Telegram bot](tg-autoreply/README.md) — устройство и настройка бота.
 
-### Архитектура
+## Архитектура
 
 ~~~mermaid
 flowchart LR
@@ -224,7 +226,7 @@ flowchart LR
 
 Nginx предоставляет локальную точку входа. Exporters отдают метрики, Prometheus собирает их и вычисляет alert rules, Alertmanager обрабатывает срабатывания, Grafana отображает данные.
 
-### Компоненты
+## Компоненты
 
 | Компонент | Назначение |
 |---|---|
@@ -240,7 +242,7 @@ Nginx предоставляет локальную точку входа. Expor
 
 Это лабораторный стенд, а не production-ready платформа. На Docker Desktop метрики node_exporter могут относиться к Linux VM Docker, а не к физической ОС. Метрики отдельных контейнеров не собираются.
 
-### Требования
+## Требования
 
 - Docker Engine.
 - Docker Compose plugin.
@@ -248,7 +250,7 @@ Nginx предоставляет локальную точку входа. Expor
 
 Для Telegram bot дополнительно нужны Telegram Business bot token, OpenRouter API key и Telegram owner ID.
 
-### Быстрый запуск
+## Быстрый запуск
 
 ~~~bash
 git clone https://github.com/danarieel/infra-lab.git
@@ -264,7 +266,7 @@ docker compose up -d
 docker compose ps
 ~~~
 
-### Переменные окружения
+## Переменные окружения
 
 Все переменные задаются в корневом файле `.env`. Не добавляйте реальные значения в Git.
 
@@ -280,7 +282,7 @@ docker compose ps
 | `TG_AUTOREPLY_OWNER_ID` | Telegram ID владельца | Только для bot |
 | `TG_AUTOREPLY_DRY_RUN` | Запрет реальной отправки сообщений | Нет, default: `true` |
 
-### Интерфейсы
+## Интерфейсы
 
 | Сервис | Адрес |
 |---|---|
@@ -292,7 +294,7 @@ docker compose ps
 
 Nginx, Alertmanager и PostgreSQL опубликованы только на loopback-интерфейсе. Они доступны с локальной машины, но не предназначены для прямого доступа из LAN или интернета. Grafana и Prometheus доступны через Nginx.
 
-### Повседневные команды
+## Повседневные команды
 
 ~~~bash
 # Состояние сервисов
@@ -311,7 +313,7 @@ docker compose down
 
 `docker compose down` не удаляет именованные volumes. Не используйте `docker compose down -v`, если не собираетесь осознанно удалять данные PostgreSQL, Grafana, Prometheus и бота.
 
-### Telegram bot (опционально)
+## Telegram bot (опционально)
 
 Бот не запускается вместе с основным стеком. Заполните соответствующие `TG_AUTOREPLY_*` переменные в корневом `.env`, затем запустите:
 
@@ -328,7 +330,7 @@ docker compose logs -f tg-autoreply
 
 Подробности: [tg-autoreply/README.md](tg-autoreply/README.md).
 
-### bash-report
+## bash-report
 
 Утилита анализирует стандартный Nginx combined access log:
 
@@ -339,7 +341,7 @@ cd bash-report
 
 Переменная окружения `TOP_N` задаёт количество строк в рейтингах. Результат записывается в указанный выходной файл.
 
-### Структура репозитория
+## Структура репозитория
 
 ~~~text
 .
@@ -358,13 +360,13 @@ cd bash-report
 └── README.md
 ~~~
 
-### CI
+## CI
 
 GitHub Actions проверяет конфигурацию Docker Compose, сканирует репозиторий на секреты, собирает образ Telegram bot и запускает smoke test основного стека. Также проверяются Grafana datasources, Prometheus targets и PostgreSQL metric query; выполняются Python tests, ShellCheck и тест большого access log.
 
 CI не проверяет реальные Telegram/OpenRouter API-вызовы и не заменяет эксплуатационные проверки на целевом сервере.
 
-### Известные ограничения
+## Известные ограничения
 
 - HTTP без TLS: стенд предназначен для локальной лаборатории. Не публикуйте интерфейсы напрямую в интернет.
 - Образы используют явные version tags, но не закреплены по digest; плавающие major/minor tags могут со временем указывать на новые сборки.
@@ -376,6 +378,6 @@ CI не проверяет реальные Telegram/OpenRouter API-вызовы
 - PostgreSQL seed-данные применяются только при первой инициализации пустого volume.
 - Алерты репликации PostgreSQL требуют отдельной настройки репликации и не являются активным сценарием standalone-конфигурации.
 
-### Лицензия
+## Лицензия
 
 MIT
