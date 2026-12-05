@@ -1,196 +1,6 @@
 # infra-lab
 
-[Русский](#русский) | [English](#english)
-
----
-
-## Русский
-
-### О проекте
-
-`infra-lab` — развивающаяся персональная self-hosted платформа. Сейчас репозиторий содержит базовый инфраструктурный стенд: мониторинг Linux/VM и PostgreSQL, сбор метрик, алертинг, визуализацию и небольшой Telegram Business bot как отдельный опциональный сервис.
-
-Долгосрочная цель — один понятный, безопасный и восстанавливаемый сервер для постоянно работающих сервисов, автоматизаций и AI-инструментов. Проект развивается как реальная инфраструктура, инженерная практика и портфолио. Приоритет — надёжная основа, а не количество контейнеров.
-
-- [Roadmap](docs/ROADMAP.md) — направление и этапы развития.
-- [Service catalog](docs/SERVICE_CATALOG.md) — сервисы, зависимости и доступность.
-- [Security baseline](docs/SECURITY_BASELINE.md) — базовые требования безопасности.
-- [Telegram bot](tg-autoreply/README.md) — устройство и настройка бота.
-
-### Архитектура
-
-~~~mermaid
-flowchart LR
-    Browser --> Nginx
-    Nginx --> Grafana
-    Nginx --> Prometheus
-    Prometheus --> NodeExporter
-    Prometheus --> PostgresExporter
-    Prometheus --> Alertmanager
-    PostgresExporter --> PostgreSQL
-    Grafana --> Prometheus
-    Grafana --> PostgreSQL
-    Bot["Telegram Business bot (optional)"] --> OpenRouter
-    Bot --> SQLite
-~~~
-
-Nginx предоставляет локальную точку входа. Exporters отдают метрики, Prometheus собирает их и вычисляет alert rules, Alertmanager обрабатывает срабатывания, Grafana отображает данные.
-
-### Компоненты
-
-| Компонент | Назначение |
-|---|---|
-| Nginx | Reverse proxy и статическая стартовая страница |
-| Prometheus | Сбор метрик и вычисление alert rules |
-| Alertmanager | Группировка и маршрутизация алертов |
-| Grafana | Дашборды по хосту и PostgreSQL |
-| node_exporter | Метрики ОС/VM: CPU, RAM, filesystem и network |
-| postgres_exporter | Метрики PostgreSQL |
-| PostgreSQL | Тестовая БД с демонстрационными данными из `seed.sql` |
-| tg-autoreply | Опциональный Telegram Business bot: LLM-черновики, ручное подтверждение и opt-in auto mode |
-| bash-report | Bash/awk-отчёт по Nginx access log |
-
-Это лабораторный стенд, а не production-ready платформа. На Docker Desktop метрики node_exporter могут относиться к Linux VM Docker, а не к физической ОС. Метрики отдельных контейнеров не собираются.
-
-### Требования
-
-- Docker Engine.
-- Docker Compose plugin.
-- Git.
-
-Для Telegram bot дополнительно нужны Telegram Business bot token, OpenRouter API key и Telegram owner ID.
-
-### Быстрый запуск
-
-~~~bash
-git clone https://github.com/danarieel/infra-lab.git
-cd infra-lab
-cp .env.example .env
-~~~
-
-Задайте уникальные значения как минимум для `POSTGRES_PASSWORD` и `GRAFANA_ADMIN_PASSWORD`. Значения в `.env.example` — placeholders, а не готовые пароли.
-
-~~~bash
-docker compose config -q
-docker compose up -d
-docker compose ps
-~~~
-
-### Переменные окружения
-
-Все переменные задаются в корневом файле `.env`. Не добавляйте реальные значения в Git.
-
-| Переменная | Назначение | Обязательность |
-|---|---|---|
-| `POSTGRES_PASSWORD` | Пароль PostgreSQL | Да |
-| `GRAFANA_ADMIN_PASSWORD` | Пароль администратора Grafana | Да |
-| `POSTGRES_USER` | Пользователь PostgreSQL | Нет, default: `demo` |
-| `POSTGRES_DB` | Имя базы PostgreSQL | Нет, default: `demo` |
-| `GRAFANA_ADMIN_USER` | Пользователь Grafana | Нет, default: `admin` |
-| `TG_AUTOREPLY_BOT_TOKEN` | Telegram Business bot token | Только для bot |
-| `TG_AUTOREPLY_OPENROUTER_API_KEY` | OpenRouter API key | Только для bot |
-| `TG_AUTOREPLY_OWNER_ID` | Telegram ID владельца | Только для bot |
-| `TG_AUTOREPLY_DRY_RUN` | Запрет реальной отправки сообщений | Нет, default: `true` |
-
-### Интерфейсы
-
-| Сервис | Адрес |
-|---|---|
-| Стартовая страница | http://localhost:8080/ |
-| Grafana | http://localhost:8080/grafana/ |
-| Prometheus | http://localhost:8080/prometheus/ |
-| Alertmanager | http://127.0.0.1:9093/ |
-| PostgreSQL | `localhost:5433` |
-
-Nginx, Alertmanager и PostgreSQL опубликованы только на loopback-интерфейсе. Они доступны с локальной машины, но не предназначены для прямого доступа из LAN или интернета. Grafana и Prometheus доступны через Nginx.
-
-### Повседневные команды
-
-~~~bash
-# Состояние сервисов
-docker compose ps
-
-# Логи всех сервисов или одного сервиса
-docker compose logs -f
-docker compose logs -f prometheus
-
-# Перезапуск стека
-docker compose restart
-
-# Остановка без удаления данных
-docker compose down
-~~~
-
-`docker compose down` не удаляет именованные volumes. Не используйте `docker compose down -v`, если не собираетесь осознанно удалять данные PostgreSQL, Grafana, Prometheus и бота.
-
-### Telegram bot (опционально)
-
-Бот не запускается вместе с основным стеком. Заполните соответствующие `TG_AUTOREPLY_*` переменные в корневом `.env`, затем запустите:
-
-~~~bash
-docker compose --profile bot up -d tg-autoreply
-docker compose logs -f tg-autoreply
-~~~
-
-В Compose dry-run включён по умолчанию: бот может готовить черновики, но не отправляет сообщения в бизнес-чаты. Для реальной отправки явно задайте `TG_AUTOREPLY_DRY_RUN=false` только после проверки конфигурации.
-
-По умолчанию используется review mode: отправка требует подтверждения владельца. Auto mode включается отдельно для конкретного чата. Начинайте с тестовых чатов: это экспериментальный персональный инструмент, а не автономный production-агент.
-
-Персональный prompt, Telegram-экспорты, история чатов и локальная база не должны попадать в Git. В репозитории хранится только безопасный шаблон `tg-autoreply/prompts/personal.example.txt`. Личный `personal.txt` создаётся локально и исключён из Git и Docker image.
-
-Подробности: [tg-autoreply/README.md](tg-autoreply/README.md).
-
-### bash-report
-
-Утилита анализирует стандартный Nginx combined access log:
-
-~~~bash
-cd bash-report
-./report.sh sample/access.log report.txt
-~~~
-
-Переменная окружения `TOP_N` задаёт количество строк в рейтингах. Результат записывается в указанный выходной файл.
-
-### Структура репозитория
-
-~~~text
-.
-├── .github/workflows/       # CI validation
-├── config/
-│   ├── alertmanager/
-│   ├── grafana/
-│   ├── nginx/
-│   └── prometheus/
-├── docs/                    # Roadmap, catalog and security baseline
-├── tg-autoreply/            # Telegram Business bot
-├── bash-report/             # access.log analyzer
-├── .env.example
-├── docker-compose.yml
-├── seed.sql
-└── README.md
-~~~
-
-### CI
-
-GitHub Actions проверяет конфигурацию Docker Compose, сканирует репозиторий на секреты, собирает образ Telegram bot и запускает smoke test основного стека. Также проверяются Grafana datasources, Prometheus targets и PostgreSQL metric query; выполняются Python tests, ShellCheck и тест большого access log.
-
-CI не проверяет реальные Telegram/OpenRouter API-вызовы и не заменяет эксплуатационные проверки на целевом сервере.
-
-### Известные ограничения
-
-- HTTP без TLS: стенд предназначен для локальной лаборатории. Не публикуйте интерфейсы напрямую в интернет.
-- Образы используют явные version tags, но не закреплены по digest; плавающие major/minor tags могут со временем указывать на новые сборки.
-- Все основные сервисы используют одну Docker bridge network; сегментация сетей ещё не реализована.
-- Нет cAdvisor: метрики отдельных контейнеров не собираются.
-- На Docker Desktop node_exporter может видеть Docker VM, а не Windows/macOS host.
-- Alertmanager использует учебный no-op receiver; внешние уведомления не настроены.
-- Нет автоматического off-host backup и проверенной процедуры восстановления.
-- PostgreSQL seed-данные применяются только при первой инициализации пустого volume.
-- Алерты репликации PostgreSQL требуют отдельной настройки репликации и не являются активным сценарием standalone-конфигурации.
-
-### Лицензия
-
-MIT
+[English](#english) | [Русский](#русский)
 
 ---
 
@@ -381,3 +191,193 @@ CI does not call real Telegram/OpenRouter APIs and does not replace operational 
 ### License
 
 MIT
+
+## Русский
+
+### О проекте
+
+`infra-lab` — развивающаяся персональная self-hosted платформа. Сейчас репозиторий содержит базовый инфраструктурный стенд: мониторинг Linux/VM и PostgreSQL, сбор метрик, алертинг, визуализацию и небольшой Telegram Business bot как отдельный опциональный сервис.
+
+Долгосрочная цель — один понятный, безопасный и восстанавливаемый сервер для постоянно работающих сервисов, автоматизаций и AI-инструментов. Проект развивается как реальная инфраструктура, инженерная практика и портфолио. Приоритет — надёжная основа, а не количество контейнеров.
+
+- [Roadmap](docs/ROADMAP.md) — направление и этапы развития.
+- [Service catalog](docs/SERVICE_CATALOG.md) — сервисы, зависимости и доступность.
+- [Security baseline](docs/SECURITY_BASELINE.md) — базовые требования безопасности.
+- [Telegram bot](tg-autoreply/README.md) — устройство и настройка бота.
+
+### Архитектура
+
+~~~mermaid
+flowchart LR
+    Browser --> Nginx
+    Nginx --> Grafana
+    Nginx --> Prometheus
+    Prometheus --> NodeExporter
+    Prometheus --> PostgresExporter
+    Prometheus --> Alertmanager
+    PostgresExporter --> PostgreSQL
+    Grafana --> Prometheus
+    Grafana --> PostgreSQL
+    Bot["Telegram Business bot (optional)"] --> OpenRouter
+    Bot --> SQLite
+~~~
+
+Nginx предоставляет локальную точку входа. Exporters отдают метрики, Prometheus собирает их и вычисляет alert rules, Alertmanager обрабатывает срабатывания, Grafana отображает данные.
+
+### Компоненты
+
+| Компонент | Назначение |
+|---|---|
+| Nginx | Reverse proxy и статическая стартовая страница |
+| Prometheus | Сбор метрик и вычисление alert rules |
+| Alertmanager | Группировка и маршрутизация алертов |
+| Grafana | Дашборды по хосту и PostgreSQL |
+| node_exporter | Метрики ОС/VM: CPU, RAM, filesystem и network |
+| postgres_exporter | Метрики PostgreSQL |
+| PostgreSQL | Тестовая БД с демонстрационными данными из `seed.sql` |
+| tg-autoreply | Опциональный Telegram Business bot: LLM-черновики, ручное подтверждение и opt-in auto mode |
+| bash-report | Bash/awk-отчёт по Nginx access log |
+
+Это лабораторный стенд, а не production-ready платформа. На Docker Desktop метрики node_exporter могут относиться к Linux VM Docker, а не к физической ОС. Метрики отдельных контейнеров не собираются.
+
+### Требования
+
+- Docker Engine.
+- Docker Compose plugin.
+- Git.
+
+Для Telegram bot дополнительно нужны Telegram Business bot token, OpenRouter API key и Telegram owner ID.
+
+### Быстрый запуск
+
+~~~bash
+git clone https://github.com/danarieel/infra-lab.git
+cd infra-lab
+cp .env.example .env
+~~~
+
+Задайте уникальные значения как минимум для `POSTGRES_PASSWORD` и `GRAFANA_ADMIN_PASSWORD`. Значения в `.env.example` — placeholders, а не готовые пароли.
+
+~~~bash
+docker compose config -q
+docker compose up -d
+docker compose ps
+~~~
+
+### Переменные окружения
+
+Все переменные задаются в корневом файле `.env`. Не добавляйте реальные значения в Git.
+
+| Переменная | Назначение | Обязательность |
+|---|---|---|
+| `POSTGRES_PASSWORD` | Пароль PostgreSQL | Да |
+| `GRAFANA_ADMIN_PASSWORD` | Пароль администратора Grafana | Да |
+| `POSTGRES_USER` | Пользователь PostgreSQL | Нет, default: `demo` |
+| `POSTGRES_DB` | Имя базы PostgreSQL | Нет, default: `demo` |
+| `GRAFANA_ADMIN_USER` | Пользователь Grafana | Нет, default: `admin` |
+| `TG_AUTOREPLY_BOT_TOKEN` | Telegram Business bot token | Только для bot |
+| `TG_AUTOREPLY_OPENROUTER_API_KEY` | OpenRouter API key | Только для bot |
+| `TG_AUTOREPLY_OWNER_ID` | Telegram ID владельца | Только для bot |
+| `TG_AUTOREPLY_DRY_RUN` | Запрет реальной отправки сообщений | Нет, default: `true` |
+
+### Интерфейсы
+
+| Сервис | Адрес |
+|---|---|
+| Стартовая страница | http://localhost:8080/ |
+| Grafana | http://localhost:8080/grafana/ |
+| Prometheus | http://localhost:8080/prometheus/ |
+| Alertmanager | http://127.0.0.1:9093/ |
+| PostgreSQL | `localhost:5433` |
+
+Nginx, Alertmanager и PostgreSQL опубликованы только на loopback-интерфейсе. Они доступны с локальной машины, но не предназначены для прямого доступа из LAN или интернета. Grafana и Prometheus доступны через Nginx.
+
+### Повседневные команды
+
+~~~bash
+# Состояние сервисов
+docker compose ps
+
+# Логи всех сервисов или одного сервиса
+docker compose logs -f
+docker compose logs -f prometheus
+
+# Перезапуск стека
+docker compose restart
+
+# Остановка без удаления данных
+docker compose down
+~~~
+
+`docker compose down` не удаляет именованные volumes. Не используйте `docker compose down -v`, если не собираетесь осознанно удалять данные PostgreSQL, Grafana, Prometheus и бота.
+
+### Telegram bot (опционально)
+
+Бот не запускается вместе с основным стеком. Заполните соответствующие `TG_AUTOREPLY_*` переменные в корневом `.env`, затем запустите:
+
+~~~bash
+docker compose --profile bot up -d tg-autoreply
+docker compose logs -f tg-autoreply
+~~~
+
+В Compose dry-run включён по умолчанию: бот может готовить черновики, но не отправляет сообщения в бизнес-чаты. Для реальной отправки явно задайте `TG_AUTOREPLY_DRY_RUN=false` только после проверки конфигурации.
+
+По умолчанию используется review mode: отправка требует подтверждения владельца. Auto mode включается отдельно для конкретного чата. Начинайте с тестовых чатов: это экспериментальный персональный инструмент, а не автономный production-агент.
+
+Персональный prompt, Telegram-экспорты, история чатов и локальная база не должны попадать в Git. В репозитории хранится только безопасный шаблон `tg-autoreply/prompts/personal.example.txt`. Личный `personal.txt` создаётся локально и исключён из Git и Docker image.
+
+Подробности: [tg-autoreply/README.md](tg-autoreply/README.md).
+
+### bash-report
+
+Утилита анализирует стандартный Nginx combined access log:
+
+~~~bash
+cd bash-report
+./report.sh sample/access.log report.txt
+~~~
+
+Переменная окружения `TOP_N` задаёт количество строк в рейтингах. Результат записывается в указанный выходной файл.
+
+### Структура репозитория
+
+~~~text
+.
+├── .github/workflows/       # CI validation
+├── config/
+│   ├── alertmanager/
+│   ├── grafana/
+│   ├── nginx/
+│   └── prometheus/
+├── docs/                    # Roadmap, catalog and security baseline
+├── tg-autoreply/            # Telegram Business bot
+├── bash-report/             # access.log analyzer
+├── .env.example
+├── docker-compose.yml
+├── seed.sql
+└── README.md
+~~~
+
+### CI
+
+GitHub Actions проверяет конфигурацию Docker Compose, сканирует репозиторий на секреты, собирает образ Telegram bot и запускает smoke test основного стека. Также проверяются Grafana datasources, Prometheus targets и PostgreSQL metric query; выполняются Python tests, ShellCheck и тест большого access log.
+
+CI не проверяет реальные Telegram/OpenRouter API-вызовы и не заменяет эксплуатационные проверки на целевом сервере.
+
+### Известные ограничения
+
+- HTTP без TLS: стенд предназначен для локальной лаборатории. Не публикуйте интерфейсы напрямую в интернет.
+- Образы используют явные version tags, но не закреплены по digest; плавающие major/minor tags могут со временем указывать на новые сборки.
+- Все основные сервисы используют одну Docker bridge network; сегментация сетей ещё не реализована.
+- Нет cAdvisor: метрики отдельных контейнеров не собираются.
+- На Docker Desktop node_exporter может видеть Docker VM, а не Windows/macOS host.
+- Alertmanager использует учебный no-op receiver; внешние уведомления не настроены.
+- Нет автоматического off-host backup и проверенной процедуры восстановления.
+- PostgreSQL seed-данные применяются только при первой инициализации пустого volume.
+- Алерты репликации PostgreSQL требуют отдельной настройки репликации и не являются активным сценарием standalone-конфигурации.
+
+### Лицензия
+
+MIT
+
+---
