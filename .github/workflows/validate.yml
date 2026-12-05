@@ -144,7 +144,7 @@ jobs:
 
       - name: Stop stack
         if: always()
-        run: docker compose down -v --remove-orphans
+        run: docker compose down --remove-orphans
 
       - name: Install Python dependencies
         run: pip install -r tg-autoreply/requirements.txt 'pytest-timeout>=2.3'
