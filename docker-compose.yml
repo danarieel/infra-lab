@@ -173,6 +173,41 @@ services:
       retries: 3
       start_period: 10s
 
+  # =========================================================================\n  # tg-autoreply — Telegram Business auto-reply bot\n  # =========================================================================\n  # =========================================================================
+  # tg-autoreply â Telegram Business auto-reply bot
+  # =========================================================================
+  tg-autoreply:
+    profiles:
+      - bot
+    build:
+      context: ./tg-autoreply
+      dockerfile: ./deploy/Dockerfile
+    container_name: infra-lab-tg-autoreply
+    env_file:
+      - ./tg-autoreply/.env
+    environment:
+      - BOT_TOKEN=${TG_AUTOREPLY_BOT_TOKEN}
+      - OPENROUTER_API_KEY=${TG_AUTOREPLY_OPENROUTER_API_KEY}
+      - OWNER_ID=${TG_AUTOREPLY_OWNER_ID}
+    volumes:
+      - ./tg-autoreply/data:/app/data
+      - ./tg-autoreply/logs:/app/logs
+      - ./tg-autoreply/config.yaml:/app/config.yaml:ro
+    networks:
+      - infra-lab
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys; sys.exit(0)"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
 volumes:
   pgdata:
   grafana-data:

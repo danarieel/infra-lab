@@ -1,0 +1,17 @@
+timezone: Europe/Vilnius
+quiet_hours: ["00:00", "08:00"]
+reply_delay_seconds: [60, 360]
+typing_speed_cps: 6
+max_bot_replies_in_a_row: 4
+review_timeout_minutes: 30
+history_messages: 15
+history_retention_days: 30
+models:
+  - "nvidia/nemotron-3-ultra-550b-a55b:free"
+  - "nvidia/nemotron-3.5-super-vl:free"
+  - "nvidia/nemotron-3.5-lightning:free"
+  # openrouter/free not found in API output, skipping
+model_timeout_seconds: 90
+max_reply_chars: 400
+persona: jaqen
+use_style_examples: false
