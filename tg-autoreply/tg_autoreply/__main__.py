@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import logging
+import os
 import sys
 
 from .bot import create_bot
@@ -31,6 +32,7 @@ async def main() -> None:
     parser.add_argument(
         "--dry-run",
         action="store_true",
+        default=os.getenv("DRY_RUN", "false").strip().lower() in {"1", "true", "yes", "on"},
         help="Generate drafts but never send to business chats"
     )
     args = parser.parse_args()

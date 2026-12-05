@@ -28,12 +28,17 @@ class ModelClient:
         self._load_prompt_and_examples()
     
     def _load_prompt_and_examples(self):
-        prompt_path = Path(__file__).parent.parent / "prompts" / "personal.txt"
+        prompt_dir = Path(__file__).parent.parent / "prompts"
+        # A private personal.txt overrides the tracked, sanitized example template.
+        # The private file is gitignored and excluded from the Docker build context.
+        prompt_path = prompt_dir / "personal.txt"
+        if not prompt_path.exists():
+            prompt_path = prompt_dir / "personal.example.txt"
         if prompt_path.exists():
             self._system_prompt = prompt_path.read_text(encoding="utf-8")
         
-        # Only load style examples if persona is not set and use_style_examples is True
-        if self.config.persona is None and self.config.use_style_examples:
+        # The prompt comes from the private override or the sanitized example; style examples are optional.
+        if self.config.use_style_examples:
             examples_path = Path(__file__).parent.parent / "data" / "style_examples.json"
             if examples_path.exists():
                 try:

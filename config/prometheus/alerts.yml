@@ -98,7 +98,8 @@ groups:
       # -------------------------------------------------------------------
       - alert: PostgresHighConnections
         expr: |
-          (pg_stat_database_numbackends / pg_settings_max_connections) * 100 > 80
+          (sum by (instance) (pg_stat_database_numbackends)
+            / max by (instance) (pg_settings_max_connections)) * 100 > 80
         for: 2m
         labels:
           severity: warning

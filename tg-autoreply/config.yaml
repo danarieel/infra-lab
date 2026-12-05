@@ -13,5 +13,4 @@ models:
   # openrouter/free not found in API output, skipping
 model_timeout_seconds: 90
 max_reply_chars: 400
-persona: jaqen
 use_style_examples: false

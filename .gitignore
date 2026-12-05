@@ -1,17 +1,73 @@
+# Local environment and secrets
 .env
+.env.*
 *.env
+!/.env.example
+!**/.env.example
+secrets/
+**/secrets/
+.ssh/
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.kdbx
+id_rsa
+id_rsa.*
+id_ed25519
+id_ed25519.*
+
+# Personal runtime data: never commit private prompts, chat exports or bot state
+**/prompts/personal.txt
+**/style_examples.json
+**/telegram-export/
+**/result.json
+**/data/
+**/logs/
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.backup
+
+# Local-only configuration overrides
+*.local.yaml
+*.local.yml
+*.local.json
+*.override.yaml
+*.override.yml
+config.local.*
+
+# Generated files and caches
 *.log
-data/
+*.pid
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+node_modules/
+dist/
+build/
+*.egg-info/
+
+# IDE and operating-system files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Project-specific local directories
 volumes/
 pgdata/
 grafana-data/
 prometheus-data/
-.DS_Store
-.idea/
-.vscode/
-__pycache__/
-.venv/
 docker-pg-grafana/
 nginx-systemd-lab/
+
+# Keep safe templates versioned
 !.env.example
-.clinerules
+!**/.env.example

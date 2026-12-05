@@ -9,31 +9,163 @@ on:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TG_AUTOREPLY_BOT_TOKEN: '000000:ci-placeholder'
+      TG_AUTOREPLY_OPENROUTER_API_KEY: 'ci-placeholder'
+      TG_AUTOREPLY_OWNER_ID: '123456789'
+      TG_AUTOREPLY_DRY_RUN: 'true'
+      GRAFANA_ADMIN_USER: admin
+      GRAFANA_ADMIN_PASSWORD: 'ci-only-not-a-real-password'
+      POSTGRES_USER: demo
+      POSTGRES_PASSWORD: 'ci-only-not-a-real-password'
+      POSTGRES_DB: demo
+      PYTHONPATH: ${{ github.workspace }}/tg-autoreply
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Check Docker Compose images are pinned
+      - name: Verify sensitive local files are ignored
+        run: |
+          git check-ignore -q .env
+          git check-ignore -q tg-autoreply/.env
+          git check-ignore -q tg-autoreply/prompts/personal.txt
+          git check-ignore -q tg-autoreply/data/style_examples.json
+          git check-ignore -q tg-autoreply/data/bot.db
+
+      - name: Scan repository history and working tree for secrets
+        timeout-minutes: 3
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.24.2 detect --source=/repo --redact --exit-code 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Check Docker Compose images use explicit tags
         run: |
           if grep -Eq 'image:.*:latest' docker-compose.yml; then
-            echo "::error::docker-compose.yml contains an image with tag ':latest'"
+            echo "::error::docker-compose.yml contains an image using the floating ':latest' tag"
             exit 1
           fi
           if grep -Eq 'image:[[:space:]]*[^:[:space:]]+$' docker-compose.yml; then
-            echo "::error::docker-compose.yml contains an image without a tag"
+            echo "::error::docker-compose.yml contains an image without an explicit tag"
             exit 1
           fi
 
       - name: Validate Docker Compose
-        run: |
-          cp .env.example .env
-          docker compose -f docker-compose.yml config -q
+        run: docker compose -f docker-compose.yml config -q
 
-      - name: Validate Prometheus config
+      - name: Verify Telegram bot defaults to dry-run
+        run: |
+          python - <<'PY'
+          import json
+          import subprocess
+          config = json.loads(subprocess.check_output([
+              "docker", "compose", "--profile", "bot", "config", "--format", "json"
+          ], text=True))
+          bot = config["services"]["tg-autoreply"]
+          dry_run = bot["environment"]["DRY_RUN"]
+          if str(dry_run).lower() != "true":
+              raise SystemExit(f"Expected safe dry-run default, got: {dry_run!r}")
+          if bot.get("read_only") is not True:
+              raise SystemExit("Telegram bot root filesystem must be read-only")
+          if "ALL" not in bot.get("cap_drop", []):
+              raise SystemExit("Telegram bot must drop all Linux capabilities")
+          if "no-new-privileges:true" not in bot.get("security_opt", []):
+              raise SystemExit("Telegram bot must enable no-new-privileges")
+          if bot.get("pids_limit", 0) > 100 or not bot.get("pids_limit"):
+              raise SystemExit("Telegram bot must have a finite PID limit <= 100")
+          print("Telegram bot defaults: dry-run, read-only rootfs, dropped capabilities, no-new-privileges")
+          PY
+
+      - name: Validate Prometheus config, rules and Grafana dashboard
         run: |
           docker run --rm -v "$GITHUB_WORKSPACE/config/prometheus:/etc/prometheus:ro" --entrypoint promtool prom/prometheus:v2.55.0 check config /etc/prometheus/prometheus.yml
+          docker run --rm -v "$GITHUB_WORKSPACE/config/prometheus:/etc/prometheus:ro" --entrypoint promtool prom/prometheus:v2.55.0 check rules /etc/prometheus/alerts.yml
+          python -m json.tool config/grafana/provisioning/dashboards/dashboard.json > /dev/null
+
+      - name: Build optional Telegram bot image without local secrets or state
+        timeout-minutes: 3
+        run: |
+          mkdir -p tg-autoreply/data tg-autoreply/logs tg-autoreply/prompts
+          printf '%s\n' 'BOT_TOKEN=ci-build-context-sentinel' > tg-autoreply/.env
+          printf '%s\n' 'private-db-sentinel' > tg-autoreply/data/.docker-context-sentinel
+          printf '%s\n' 'private-log-sentinel' > tg-autoreply/logs/.docker-context-sentinel
+          printf '%s\n' 'private-prompt-sentinel' > tg-autoreply/prompts/personal.txt
+          trap 'rm -f tg-autoreply/.env tg-autoreply/data/.docker-context-sentinel tg-autoreply/logs/.docker-context-sentinel tg-autoreply/prompts/personal.txt' EXIT
+          docker compose --profile bot build tg-autoreply
+          docker run --rm --entrypoint sh infra-lab-tg-autoreply -c 'test "$(id -u)" -ne 0 && test ! -e /app/.env && test ! -e /app/data/.docker-context-sentinel && test ! -e /app/logs/.docker-context-sentinel && test ! -e /app/prompts/personal.txt && test -f /app/prompts/personal.example.txt'
+
+      - name: Start stack and run smoke tests
+        timeout-minutes: 4
+        run: |
+          docker compose up -d --wait --wait-timeout 180
+          curl --fail --retry 10 --retry-delay 2 --retry-connrefused http://127.0.0.1:8080/
+          curl --fail --retry 10 --retry-delay 2 --retry-connrefused http://127.0.0.1:8080/grafana/api/health
+          curl --fail --silent --show-error --user "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" http://127.0.0.1:8080/grafana/api/datasources/name/Prometheus
+          curl --fail --silent --show-error --user "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" http://127.0.0.1:8080/grafana/api/datasources/name/PostgreSQL
+          curl --fail --retry 10 --retry-delay 2 --retry-connrefused http://127.0.0.1:8080/prometheus/-/healthy
+          curl --fail --retry 10 --retry-delay 2 --retry-connrefused http://127.0.0.1:9093/-/healthy
+          docker compose exec -T db pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+          python - <<'PY'
+          import json
+          import time
+          import urllib.request
+
+          url = "http://127.0.0.1:8080/prometheus/api/v1/targets?state=active"
+          expected_jobs = {"prometheus", "node_exporter", "alertmanager", "postgres_exporter"}
+          last_state = None
+          for attempt in range(15):
+              with urllib.request.urlopen(url, timeout=5) as response:
+                  payload = json.load(response)
+              targets = payload["data"]["activeTargets"]
+              state = {target["labels"].get("job"): target["health"] for target in targets}
+              if expected_jobs.issubset(state) and all(state[job] == "up" for job in expected_jobs):
+                  print("All expected Prometheus scrape targets are up:", state)
+                  break
+              last_state = state
+              time.sleep(3)
+          else:
+              raise SystemExit(f"Prometheus targets did not become healthy: {last_state}")
+
+          from urllib.parse import urlencode
+          query = "sum by (instance) (pg_stat_database_numbackends) / max by (instance) (pg_settings_max_connections)"
+          query_url = "http://127.0.0.1:8080/prometheus/api/v1/query?" + urlencode({"query": query})
+          with urllib.request.urlopen(query_url, timeout=5) as response:
+              query_result = json.load(response)
+          if not query_result["data"]["result"]:
+              raise SystemExit("PostgreSQL connection metrics did not produce a matching Prometheus result")
+          print("PostgreSQL connection metric expression returns data")
+          PY
+
+      - name: Stop stack
+        if: always()
+        run: docker compose down --remove-orphans
+
+      - name: Install Python dependencies
+        run: pip install -r tg-autoreply/requirements.txt 'pytest-timeout>=2.3'
+
+      - name: Run Python tests
+        timeout-minutes: 3
+        run: python -m pytest -vv -s --timeout=30 tg-autoreply/tests
 
       - name: ShellCheck
         run: |
           sudo apt-get update && sudo apt-get install -y shellcheck
           shellcheck bash-report/*.sh
+
+      - name: Test bash-report with a large access log
+        run: |
+          tmp_dir=$(mktemp -d)
+          trap 'rm -rf "$tmp_dir"' EXIT
+          for i in $(seq 1 12000); do
+            ip="192.0.2.$((i % 250 + 1))"
+            printf '%s - - [05/Dec/2026:12:00:00 +0000] "GET /resource/%s HTTP/1.1" 200 123\n' "$ip" "$i"
+          done > "$tmp_dir/access.log"
+          TOP_N=3 ./bash-report/report.sh "$tmp_dir/access.log" "$tmp_dir/report.txt" > /dev/null
+          grep -q '^Top 3 URLs:' "$tmp_dir/report.txt"
+          grep -q '^Top 3 IPs:' "$tmp_dir/report.txt"
