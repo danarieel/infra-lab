@@ -1,8 +1,6 @@
 # infra-lab
 
-[English](#english) | [Русский](#русский)
-
----
+[EN](#english) | [RU](#русский)
 
 ## English
 
@@ -192,6 +190,8 @@ CI does not call real Telegram/OpenRouter APIs and does not replace operational 
 
 MIT
 
+---
+
 ## Русский
 
 ### О проекте
@@ -379,5 +379,3 @@ CI не проверяет реальные Telegram/OpenRouter API-вызовы
 ### Лицензия
 
 MIT
-
----
